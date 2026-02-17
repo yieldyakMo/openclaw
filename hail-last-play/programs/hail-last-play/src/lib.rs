@@ -12,6 +12,7 @@ const DEFAULT_MAX_WEEKLY_ENTRIES: u8 = 5;
 const DEFAULT_WEEKLY_WINNERS: u8 = 10;
 const DEFAULT_WEEKLY_PAYOUT_BPS: u16 = 6_000; // 60%
 const MAX_WEEKLY_WINNERS: usize = 10;
+const MAX_WEEKLY_CANDIDATES: usize = 64;
 const SECONDS_PER_WEEK: i64 = 7 * 24 * 60 * 60;
 
 
@@ -60,6 +61,50 @@ fn winner_bit(index: u8) -> Result<u16> {
     1u16
         .checked_shl(index as u32)
         .ok_or(HailError::MathOverflow.into())
+}
+
+
+fn score_candidate(seed: u64, candidate: &Pubkey) -> u64 {
+    let mut score = seed;
+    for b in candidate.as_ref().iter() {
+        score = score.rotate_left(7) ^ (*b as u64);
+        score = score.wrapping_mul(0x9E37_79B1_85EB_CA87);
+    }
+    score
+}
+
+fn derive_winners_from_candidates(
+    random_u64: u64,
+    candidates: &[Pubkey; MAX_WEEKLY_CANDIDATES],
+    winner_count: u8,
+) -> Result<[Pubkey; MAX_WEEKLY_WINNERS]> {
+    let n = winner_count as usize;
+    require!(n > 0 && n <= MAX_WEEKLY_WINNERS, HailError::InvalidConfig);
+
+    let mut seen: Vec<Pubkey> = Vec::with_capacity(MAX_WEEKLY_CANDIDATES);
+    let mut scored: Vec<(u64, Pubkey)> = Vec::with_capacity(MAX_WEEKLY_CANDIDATES);
+
+    for pk in candidates.iter() {
+        if *pk == Pubkey::default() {
+            continue;
+        }
+        if seen.iter().any(|s| s == pk) {
+            continue;
+        }
+        seen.push(*pk);
+        scored.push((score_candidate(random_u64, pk), *pk));
+    }
+
+    require!(scored.len() >= n, HailError::InsufficientCandidates);
+
+    scored.sort_by(|a, b| b.0.cmp(&a.0));
+
+    let mut winners = [Pubkey::default(); MAX_WEEKLY_WINNERS];
+    for i in 0..n {
+        winners[i] = scored[i].1;
+    }
+
+    Ok(winners)
 }
 
 #[program]
@@ -367,7 +412,7 @@ pub mod hail_last_play {
         Ok(())
     }
 
-    pub fn resolve_weekly(ctx: Context<ResolveWeekly>, random_u64: u64, winners: [Pubkey; MAX_WEEKLY_WINNERS]) -> Result<()> {
+    pub fn resolve_weekly(ctx: Context<ResolveWeekly>, random_u64: u64, candidates: [Pubkey; MAX_WEEKLY_CANDIDATES]) -> Result<()> {
         let state = &mut ctx.accounts.global_state;
         require_keys_eq!(ctx.accounts.vrf_callback_authority.key(), state.vrf_authority, HailError::UnauthorizedVrf);
         let round = &mut ctx.accounts.weekly_round;
@@ -383,6 +428,7 @@ pub mod hail_last_play {
             .checked_div(state.weekly_winner_count as u64)
             .ok_or(HailError::MathOverflow)?;
 
+        let winners = derive_winners_from_candidates(random_u64, &candidates, state.weekly_winner_count)?;
         validate_winner_set(&winners, state.weekly_winner_count)?;
 
         round.bump = ctx.bumps.weekly_round;
@@ -893,6 +939,8 @@ pub enum HailError {
     InvalidWinnerSet,
     #[msg("Invalid winner index")]
     InvalidWinnerIndex,
+    #[msg("Insufficient weekly candidates to derive winners")]
+    InsufficientCandidates,
 }
 
 
@@ -940,5 +988,22 @@ mod tests {
     fn winner_bitmap_bit_math() {
         assert_eq!(winner_bit(0).unwrap(), 1);
         assert_eq!(winner_bit(9).unwrap(), 512);
+    }
+
+    #[test]
+    fn derive_winners_is_deterministic_and_unique() {
+        let mut cands = [Pubkey::default(); MAX_WEEKLY_CANDIDATES];
+        for i in 0..12 {
+            cands[i] = Pubkey::new_unique();
+        }
+        let w1 = derive_winners_from_candidates(42, &cands, 10).unwrap();
+        let w2 = derive_winners_from_candidates(42, &cands, 10).unwrap();
+        assert_eq!(w1, w2);
+        for i in 0..10 {
+            assert_ne!(w1[i], Pubkey::default());
+            for j in (i + 1)..10 {
+                assert_ne!(w1[i], w1[j]);
+            }
+        }
     }
 }
