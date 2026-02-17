@@ -34,3 +34,12 @@ Implemented instruction skeletons and core state/econ flow:
 ```bash
 cargo check
 ```
+
+
+### Current trust model for weekly winner list
+- `resolve_weekly` currently accepts a winner list input but enforces:
+  - VRF authority signer
+  - no duplicates
+  - no default pubkeys
+  - fixed winner-index claim bitmap (double-claim resistant)
+- Next step for full trust minimization: add an on-chain committed participant root (or bounded participant registry) and deterministic winner derivation from VRF seed + committed participant set.

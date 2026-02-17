@@ -43,6 +43,25 @@ fn calc_main_win_extra(desired_extra: u64, pot: u64, buffer_bps: u16, main_cap_b
     Ok(desired_extra.min(available).min(cap))
 }
 
+
+fn validate_winner_set(winners: &[Pubkey; MAX_WEEKLY_WINNERS], active_count: u8) -> Result<()> {
+    let n = active_count as usize;
+    require!(n > 0 && n <= MAX_WEEKLY_WINNERS, HailError::InvalidConfig);
+    for i in 0..n {
+        require!(winners[i] != Pubkey::default(), HailError::InvalidWinnerSet);
+        for j in (i + 1)..n {
+            require!(winners[i] != winners[j], HailError::InvalidWinnerSet);
+        }
+    }
+    Ok(())
+}
+
+fn winner_bit(index: u8) -> Result<u16> {
+    1u16
+        .checked_shl(index as u32)
+        .ok_or(HailError::MathOverflow.into())
+}
+
 #[program]
 pub mod hail_last_play {
     use super::*;
@@ -364,12 +383,7 @@ pub mod hail_last_play {
             .checked_div(state.weekly_winner_count as u64)
             .ok_or(HailError::MathOverflow)?;
 
-        for i in 0..state.weekly_winner_count as usize {
-            require!(winners[i] != Pubkey::default(), HailError::InvalidWinnerSet);
-            for j in (i + 1)..state.weekly_winner_count as usize {
-                require!(winners[i] != winners[j], HailError::InvalidWinnerSet);
-            }
-        }
+        validate_winner_set(&winners, state.weekly_winner_count)?;
 
         round.bump = ctx.bumps.weekly_round;
         round.week_id = state.current_week_id;
@@ -411,7 +425,7 @@ pub mod hail_last_play {
 
         require!((winner_index as usize) < state.weekly_winner_count as usize, HailError::InvalidWinnerIndex);
         require!(round.winners[winner_index as usize] == entry.player, HailError::NotWinner);
-        let bit = 1u16.checked_shl(winner_index as u32).ok_or(HailError::MathOverflow)?;
+        let bit = winner_bit(winner_index)?;
         require!(round.claimed_bitmap & bit == 0, HailError::AlreadyClaimed);
 
         let cap = round
@@ -911,5 +925,20 @@ mod tests {
         let pot = 5_000_000u64;
         let payout_pool = pot * DEFAULT_WEEKLY_PAYOUT_BPS as u64 / BPS_DENOMINATOR;
         assert_eq!(payout_pool, 3_000_000);
+    }
+
+    #[test]
+    fn winner_set_rejects_duplicates() {
+        let p = Pubkey::new_unique();
+        let mut winners = [Pubkey::default(); MAX_WEEKLY_WINNERS];
+        winners[0] = p;
+        winners[1] = p;
+        assert!(validate_winner_set(&winners, 2).is_err());
+    }
+
+    #[test]
+    fn winner_bitmap_bit_math() {
+        assert_eq!(winner_bit(0).unwrap(), 1);
+        assert_eq!(winner_bit(9).unwrap(), 512);
     }
 }
