@@ -1,0 +1,815 @@
+use anchor_lang::prelude::*;
+use anchor_spl::token::{self, Burn, Mint, Token, TokenAccount, Transfer};
+
+declare_id!("CZ4ZTHC1oLBHYqetb5RX2Lq6bPbpMVgTPoJ3nqzDy4S4");
+
+const BPS_DENOMINATOR: u64 = 10_000;
+const BURN_BPS: u64 = 3_300;
+const POT_BPS: u64 = 6_700;
+const DEFAULT_BUFFER_BPS: u16 = 2_000; // 20%
+const DEFAULT_MAIN_CAP_BPS: u16 = 400; // 4%
+const DEFAULT_WEEKLY_CAP_BPS: u16 = 500; // 5%
+const DEFAULT_MAX_WEEKLY_ENTRIES: u8 = 5;
+const DEFAULT_WEEKLY_WINNERS: u8 = 10;
+const DEFAULT_WEEKLY_PAYOUT_BPS: u16 = 6_000; // 60%
+const SECONDS_PER_WEEK: i64 = 7 * 24 * 60 * 60;
+
+#[program]
+pub mod hail_last_play {
+    use super::*;
+
+    pub fn initialize(
+        ctx: Context<Initialize>,
+        args: InitializeArgs,
+    ) -> Result<()> {
+        require!(args.buffer_bps < BPS_DENOMINATOR as u16, HailError::InvalidConfig);
+        require!(args.main_cap_bps < BPS_DENOMINATOR as u16, HailError::InvalidConfig);
+        require!(args.weekly_cap_bps < BPS_DENOMINATOR as u16, HailError::InvalidConfig);
+
+        let state = &mut ctx.accounts.global_state;
+        state.bump = ctx.bumps.global_state;
+        state.hail_mint = ctx.accounts.hail_mint.key();
+        state.admin = ctx.accounts.admin.key();
+        state.main_pot_vault = ctx.accounts.main_pot_vault.key();
+        state.weekly_pot_vault = ctx.accounts.weekly_pot_vault.key();
+        state.total_burned = 0;
+        state.buffer_bps = args.buffer_bps;
+        state.main_cap_bps = args.main_cap_bps;
+        state.weekly_cap_bps = args.weekly_cap_bps;
+        state.weekly_payout_bps = args.weekly_payout_bps;
+        state.max_weekly_entries = args.max_weekly_entries;
+        state.weekly_winner_count = args.weekly_winner_count;
+        state.weekly_close_ts = args.weekly_close_ts;
+        state.current_week_id = 0;
+
+        emit!(Initialized {
+            hail_mint: state.hail_mint,
+            admin: state.admin,
+            weekly_close_ts: state.weekly_close_ts,
+        });
+
+        Ok(())
+    }
+
+    pub fn set_config(ctx: Context<SetConfig>, args: SetConfigArgs) -> Result<()> {
+        let state = &mut ctx.accounts.global_state;
+
+        if let Some(v) = args.buffer_bps {
+            require!(v < BPS_DENOMINATOR as u16, HailError::InvalidConfig);
+            state.buffer_bps = v;
+        }
+        if let Some(v) = args.main_cap_bps {
+            require!(v < BPS_DENOMINATOR as u16, HailError::InvalidConfig);
+            state.main_cap_bps = v;
+        }
+        if let Some(v) = args.weekly_cap_bps {
+            require!(v < BPS_DENOMINATOR as u16, HailError::InvalidConfig);
+            state.weekly_cap_bps = v;
+        }
+        if let Some(v) = args.weekly_payout_bps {
+            require!(v <= BPS_DENOMINATOR as u16, HailError::InvalidConfig);
+            state.weekly_payout_bps = v;
+        }
+        if let Some(v) = args.max_weekly_entries {
+            require!(v > 0, HailError::InvalidConfig);
+            state.max_weekly_entries = v;
+        }
+        if let Some(v) = args.weekly_winner_count {
+            require!(v > 0, HailError::InvalidConfig);
+            state.weekly_winner_count = v;
+        }
+        if let Some(v) = args.weekly_close_ts {
+            state.weekly_close_ts = v;
+        }
+
+        Ok(())
+    }
+
+    pub fn play_instant(ctx: Context<PlayInstant>, tier: Tier, stake: u64, play_id: u64) -> Result<()> {
+        require!(stake > 0, HailError::InvalidStake);
+
+        let play = &mut ctx.accounts.play_request;
+        play.bump = ctx.bumps.play_request;
+        play.player = ctx.accounts.player.key();
+        play.request_id = play_id;
+        play.tier = tier;
+        play.stake = stake;
+        play.created_ts = Clock::get()?.unix_timestamp;
+        play.resolved = false;
+        play.payout = 0;
+
+        token::transfer(
+            CpiContext::new(
+                ctx.accounts.token_program.to_account_info(),
+                Transfer {
+                    from: ctx.accounts.player_token.to_account_info(),
+                    to: ctx.accounts.main_pot_vault.to_account_info(),
+                    authority: ctx.accounts.player.to_account_info(),
+                },
+            ),
+            stake,
+        )?;
+
+        emit!(InstantPlaySubmitted {
+            player: play.player,
+            tier,
+            stake,
+            created_ts: play.created_ts,
+        });
+
+        Ok(())
+    }
+
+    pub fn resolve_instant(
+        ctx: Context<ResolveInstant>,
+        random_u64: u64,
+    ) -> Result<()> {
+        let play = &mut ctx.accounts.play_request;
+        require!(!play.resolved, HailError::AlreadyResolved);
+
+        let state = &mut ctx.accounts.global_state;
+        let tier = play.tier;
+        let roll = (random_u64 % 10_000) as u16;
+
+        let (outcome, multiplier_bps): (InstantOutcome, u64) = match tier {
+            Tier::Short => {
+                if roll < 2_500 {
+                    (InstantOutcome::Win, 11_500)
+                } else if roll < 9_000 {
+                    (InstantOutcome::Push, 10_000)
+                } else {
+                    (InstantOutcome::Lose, 0)
+                }
+            }
+            Tier::Deep => {
+                if roll < 1_500 {
+                    (InstantOutcome::Win, 16_000)
+                } else if roll < 5_000 {
+                    (InstantOutcome::Push, 10_000)
+                } else {
+                    (InstantOutcome::Lose, 0)
+                }
+            }
+        };
+
+        let stake = play.stake;
+        let mut payout = 0_u64;
+        let mut extra = 0_u64;
+
+        match outcome {
+            InstantOutcome::Win => {
+                let desired_extra = (stake
+                    .checked_mul(multiplier_bps.checked_sub(10_000).unwrap())
+                    .ok_or(HailError::MathOverflow)?)
+                    / 10_000;
+
+                let pot = ctx.accounts.main_pot_vault.amount;
+                let available = pot
+                    .checked_mul((BPS_DENOMINATOR as u64).checked_sub(state.buffer_bps as u64).unwrap())
+                    .ok_or(HailError::MathOverflow)?
+                    / BPS_DENOMINATOR;
+                let cap = pot
+                    .checked_mul(state.main_cap_bps as u64)
+                    .ok_or(HailError::MathOverflow)?
+                    / BPS_DENOMINATOR;
+
+                extra = desired_extra.min(available).min(cap);
+                payout = stake.checked_add(extra).ok_or(HailError::MathOverflow)?;
+            }
+            InstantOutcome::Push => {
+                payout = stake;
+            }
+            InstantOutcome::Lose => {
+                let burn_amount = stake.checked_mul(BURN_BPS).ok_or(HailError::MathOverflow)? / BPS_DENOMINATOR;
+                let pot_amount = stake.checked_sub(burn_amount).ok_or(HailError::MathOverflow)?;
+
+                let seeds: &[&[u8]] = &[
+                    b"global-state",
+                    state.hail_mint.as_ref(),
+                    &[state.bump],
+                ];
+
+                token::burn(
+                    CpiContext::new_with_signer(
+                        ctx.accounts.token_program.to_account_info(),
+                        Burn {
+                            mint: ctx.accounts.hail_mint.to_account_info(),
+                            from: ctx.accounts.main_pot_vault.to_account_info(),
+                            authority: state.to_account_info(),
+                        },
+                        &[seeds],
+                    ),
+                    burn_amount,
+                )?;
+
+                state.total_burned = state
+                    .total_burned
+                    .checked_add(burn_amount)
+                    .ok_or(HailError::MathOverflow)?;
+
+                require!(pot_amount > 0, HailError::MathOverflow);
+            }
+        }
+
+        if payout > 0 {
+            let seeds: &[&[u8]] = &[
+                b"global-state",
+                state.hail_mint.as_ref(),
+                &[state.bump],
+            ];
+            token::transfer(
+                CpiContext::new_with_signer(
+                    ctx.accounts.token_program.to_account_info(),
+                    Transfer {
+                        from: ctx.accounts.main_pot_vault.to_account_info(),
+                        to: ctx.accounts.player_token.to_account_info(),
+                        authority: state.to_account_info(),
+                    },
+                    &[seeds],
+                ),
+                payout,
+            )?;
+        }
+
+        play.resolved = true;
+        play.payout = payout;
+
+        emit!(InstantPlayResolved {
+            player: play.player,
+            tier,
+            stake,
+            payout,
+            outcome,
+            extra,
+            capped: matches!(outcome, InstantOutcome::Win) && extra < (stake * (multiplier_bps - 10_000) / 10_000),
+        });
+
+        Ok(())
+    }
+
+    pub fn enter_weekly(ctx: Context<EnterWeekly>, stake: u64) -> Result<()> {
+        require!(stake > 0, HailError::InvalidStake);
+
+        let state = &mut ctx.accounts.global_state;
+        let entry = &mut ctx.accounts.weekly_entry;
+
+        require!(entry.entries_count < state.max_weekly_entries, HailError::WeeklyEntryLimitReached);
+
+        token::transfer(
+            CpiContext::new(
+                ctx.accounts.token_program.to_account_info(),
+                Transfer {
+                    from: ctx.accounts.player_token.to_account_info(),
+                    to: ctx.accounts.weekly_pot_vault.to_account_info(),
+                    authority: ctx.accounts.player.to_account_info(),
+                },
+            ),
+            stake,
+        )?;
+
+        let burn_amount = stake.checked_mul(BURN_BPS).ok_or(HailError::MathOverflow)? / BPS_DENOMINATOR;
+        let net_to_pot = stake.checked_sub(burn_amount).ok_or(HailError::MathOverflow)?;
+
+        let seeds: &[&[u8]] = &[
+            b"global-state",
+            state.hail_mint.as_ref(),
+            &[state.bump],
+        ];
+
+        token::burn(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.to_account_info(),
+                Burn {
+                    mint: ctx.accounts.hail_mint.to_account_info(),
+                    from: ctx.accounts.weekly_pot_vault.to_account_info(),
+                    authority: state.to_account_info(),
+                },
+                &[seeds],
+            ),
+            burn_amount,
+        )?;
+
+        state.total_burned = state
+            .total_burned
+            .checked_add(burn_amount)
+            .ok_or(HailError::MathOverflow)?;
+
+        if entry.entries_count == 0 {
+            entry.bump = ctx.bumps.weekly_entry;
+            entry.player = ctx.accounts.player.key();
+            entry.week_id = state.current_week_id;
+            entry.claimable = 0;
+            entry.claimed = false;
+        }
+
+        entry.entries_count = entry.entries_count.checked_add(1).ok_or(HailError::MathOverflow)?;
+        entry.total_stake = entry.total_stake.checked_add(stake).ok_or(HailError::MathOverflow)?;
+
+        emit!(WeeklyEntryCreated {
+            week_id: state.current_week_id,
+            player: entry.player,
+            stake,
+            burn_amount,
+            net_to_pot,
+            entries_count: entry.entries_count,
+        });
+
+        Ok(())
+    }
+
+    pub fn trigger_weekly_resolve(ctx: Context<TriggerWeeklyResolve>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        require!(now >= ctx.accounts.global_state.weekly_close_ts, HailError::WeeklyStillOpen);
+        Ok(())
+    }
+
+    pub fn resolve_weekly(ctx: Context<ResolveWeekly>, random_u64: u64) -> Result<()> {
+        let state = &mut ctx.accounts.global_state;
+        let round = &mut ctx.accounts.weekly_round;
+
+        require!(!round.resolved, HailError::AlreadyResolved);
+
+        let pot = ctx.accounts.weekly_pot_vault.amount;
+        let payout_pool = pot
+            .checked_mul(state.weekly_payout_bps as u64)
+            .ok_or(HailError::MathOverflow)?
+            / BPS_DENOMINATOR;
+        let per_winner = payout_pool
+            .checked_div(state.weekly_winner_count as u64)
+            .ok_or(HailError::MathOverflow)?;
+
+        round.bump = ctx.bumps.weekly_round;
+        round.week_id = state.current_week_id;
+        round.close_ts = state.weekly_close_ts;
+        round.resolved = true;
+        round.random_seed = random_u64;
+        round.pot_snapshot = pot;
+        round.payout_pool = payout_pool;
+        round.per_winner_amount = per_winner;
+        round.winners_remaining = state.weekly_winner_count;
+
+        state.current_week_id = state.current_week_id.checked_add(1).ok_or(HailError::MathOverflow)?;
+        state.weekly_close_ts = state
+            .weekly_close_ts
+            .checked_add(SECONDS_PER_WEEK)
+            .ok_or(HailError::MathOverflow)?;
+
+        emit!(WeeklyResolved {
+            week_id: round.week_id,
+            payout_pool,
+            per_winner,
+            random_seed: random_u64,
+        });
+
+        Ok(())
+    }
+
+    pub fn claim_weekly_prize(ctx: Context<ClaimWeeklyPrize>) -> Result<()> {
+        let state = &ctx.accounts.global_state;
+        let round = &mut ctx.accounts.weekly_round;
+        let entry = &mut ctx.accounts.weekly_entry;
+
+        require!(round.resolved, HailError::NotResolved);
+        require!(!entry.claimed, HailError::AlreadyClaimed);
+        require!(round.winners_remaining > 0, HailError::NoWinnersRemaining);
+        require!(entry.week_id == round.week_id, HailError::WrongWeek);
+
+        let mut score = round.random_seed ^ entry.week_id;
+        for b in entry.player.as_ref().iter() {
+            score = score.rotate_left(5) ^ (*b as u64);
+        }
+        let lucky = (score % 100) < 20;
+        require!(lucky, HailError::NotWinner);
+
+        let cap = round
+            .payout_pool
+            .checked_mul(state.weekly_cap_bps as u64)
+            .ok_or(HailError::MathOverflow)?
+            / BPS_DENOMINATOR;
+        let payout = round.per_winner_amount.min(cap);
+
+        let seeds: &[&[u8]] = &[
+            b"global-state",
+            state.hail_mint.as_ref(),
+            &[state.bump],
+        ];
+        token::transfer(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.to_account_info(),
+                Transfer {
+                    from: ctx.accounts.weekly_pot_vault.to_account_info(),
+                    to: ctx.accounts.player_token.to_account_info(),
+                    authority: ctx.accounts.global_state.to_account_info(),
+                },
+                &[seeds],
+            ),
+            payout,
+        )?;
+
+        entry.claimed = true;
+        entry.claimable = payout;
+        round.winners_remaining = round.winners_remaining.saturating_sub(1);
+
+        emit!(WeeklyClaimed {
+            week_id: round.week_id,
+            player: entry.player,
+            amount: payout,
+        });
+
+        Ok(())
+    }
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq)]
+pub enum Tier {
+    Short,
+    Deep,
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq)]
+pub enum InstantOutcome {
+    Win,
+    Push,
+    Lose,
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone)]
+pub struct InitializeArgs {
+    pub buffer_bps: u16,
+    pub main_cap_bps: u16,
+    pub weekly_cap_bps: u16,
+    pub weekly_payout_bps: u16,
+    pub max_weekly_entries: u8,
+    pub weekly_winner_count: u8,
+    pub weekly_close_ts: i64,
+}
+
+impl Default for InitializeArgs {
+    fn default() -> Self {
+        Self {
+            buffer_bps: DEFAULT_BUFFER_BPS,
+            main_cap_bps: DEFAULT_MAIN_CAP_BPS,
+            weekly_cap_bps: DEFAULT_WEEKLY_CAP_BPS,
+            weekly_payout_bps: DEFAULT_WEEKLY_PAYOUT_BPS,
+            max_weekly_entries: DEFAULT_MAX_WEEKLY_ENTRIES,
+            weekly_winner_count: DEFAULT_WEEKLY_WINNERS,
+            weekly_close_ts: 0,
+        }
+    }
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Default)]
+pub struct SetConfigArgs {
+    pub buffer_bps: Option<u16>,
+    pub main_cap_bps: Option<u16>,
+    pub weekly_cap_bps: Option<u16>,
+    pub weekly_payout_bps: Option<u16>,
+    pub max_weekly_entries: Option<u8>,
+    pub weekly_winner_count: Option<u8>,
+    pub weekly_close_ts: Option<i64>,
+}
+
+#[derive(Accounts)]
+#[instruction(args: InitializeArgs)]
+pub struct Initialize<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    pub hail_mint: Account<'info, Mint>,
+
+    #[account(
+        init,
+        payer = admin,
+        space = 8 + GlobalState::MAX_SIZE,
+        seeds = [b"global-state", hail_mint.key().as_ref()],
+        bump
+    )]
+    pub global_state: Account<'info, GlobalState>,
+
+    #[account(
+        init,
+        payer = admin,
+        token::mint = hail_mint,
+        token::authority = global_state,
+        seeds = [b"main-pot", hail_mint.key().as_ref()],
+        bump
+    )]
+    pub main_pot_vault: Account<'info, TokenAccount>,
+
+    #[account(
+        init,
+        payer = admin,
+        token::mint = hail_mint,
+        token::authority = global_state,
+        seeds = [b"weekly-pot", hail_mint.key().as_ref()],
+        bump
+    )]
+    pub weekly_pot_vault: Account<'info, TokenAccount>,
+
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+    pub rent: Sysvar<'info, Rent>,
+}
+
+#[derive(Accounts)]
+pub struct SetConfig<'info> {
+    #[account(mut, address = global_state.admin)]
+    pub admin: Signer<'info>,
+    #[account(mut)]
+    pub global_state: Account<'info, GlobalState>,
+}
+
+#[derive(Accounts)]
+#[instruction(tier: Tier, stake: u64, play_id: u64)]
+pub struct PlayInstant<'info> {
+    #[account(mut)]
+    pub player: Signer<'info>,
+    #[account(mut)]
+    pub player_token: Account<'info, TokenAccount>,
+
+    #[account(mut, has_one = hail_mint)]
+    pub global_state: Account<'info, GlobalState>,
+    pub hail_mint: Account<'info, Mint>,
+
+    #[account(
+        mut,
+        constraint = main_pot_vault.key() == global_state.main_pot_vault @ HailError::InvalidVault
+    )]
+    pub main_pot_vault: Account<'info, TokenAccount>,
+
+    #[account(
+        init,
+        payer = player,
+        space = 8 + InstantPlayRequest::MAX_SIZE,
+        seeds = [b"instant-play", player.key().as_ref(), &play_id.to_le_bytes()],
+        bump
+    )]
+    pub play_request: Account<'info, InstantPlayRequest>,
+
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct ResolveInstant<'info> {
+    /// CHECK: will be restricted to VRF authority in next milestone.
+    pub vrf_callback_authority: Signer<'info>,
+
+    #[account(mut, has_one = hail_mint)]
+    pub global_state: Account<'info, GlobalState>,
+    pub hail_mint: Account<'info, Mint>,
+
+    #[account(mut)]
+    pub play_request: Account<'info, InstantPlayRequest>,
+
+    #[account(mut, address = play_request.player)]
+    pub player: SystemAccount<'info>,
+
+    #[account(mut)]
+    pub player_token: Account<'info, TokenAccount>,
+
+    #[account(
+        mut,
+        constraint = main_pot_vault.key() == global_state.main_pot_vault @ HailError::InvalidVault
+    )]
+    pub main_pot_vault: Account<'info, TokenAccount>,
+
+    pub token_program: Program<'info, Token>,
+}
+
+#[derive(Accounts)]
+pub struct EnterWeekly<'info> {
+    #[account(mut)]
+    pub player: Signer<'info>,
+    #[account(mut)]
+    pub player_token: Account<'info, TokenAccount>,
+
+    #[account(mut, has_one = hail_mint)]
+    pub global_state: Account<'info, GlobalState>,
+    pub hail_mint: Account<'info, Mint>,
+
+    #[account(
+        mut,
+        constraint = weekly_pot_vault.key() == global_state.weekly_pot_vault @ HailError::InvalidVault
+    )]
+    pub weekly_pot_vault: Account<'info, TokenAccount>,
+
+    #[account(
+        init_if_needed,
+        payer = player,
+        space = 8 + WeeklyEntry::MAX_SIZE,
+        seeds = [b"weekly-entry", global_state.current_week_id.to_le_bytes().as_ref(), player.key().as_ref()],
+        bump
+    )]
+    pub weekly_entry: Account<'info, WeeklyEntry>,
+
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct TriggerWeeklyResolve<'info> {
+    pub global_state: Account<'info, GlobalState>,
+}
+
+#[derive(Accounts)]
+pub struct ResolveWeekly<'info> {
+    /// CHECK: will be restricted to VRF authority in next milestone.
+    pub vrf_callback_authority: Signer<'info>,
+
+    #[account(mut, has_one = hail_mint)]
+    pub global_state: Account<'info, GlobalState>,
+    pub hail_mint: Account<'info, Mint>,
+
+    #[account(
+        init,
+        payer = payer,
+        space = 8 + WeeklyRound::MAX_SIZE,
+        seeds = [b"weekly-round", global_state.current_week_id.to_le_bytes().as_ref()],
+        bump
+    )]
+    pub weekly_round: Account<'info, WeeklyRound>,
+
+    #[account(mut, constraint = weekly_pot_vault.key() == global_state.weekly_pot_vault @ HailError::InvalidVault)]
+    pub weekly_pot_vault: Account<'info, TokenAccount>,
+
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct ClaimWeeklyPrize<'info> {
+    #[account(mut)]
+    pub player: Signer<'info>,
+    #[account(mut)]
+    pub player_token: Account<'info, TokenAccount>,
+
+    #[account(has_one = hail_mint)]
+    pub global_state: Account<'info, GlobalState>,
+    pub hail_mint: Account<'info, Mint>,
+
+    #[account(mut)]
+    pub weekly_round: Account<'info, WeeklyRound>,
+
+    #[account(
+        mut,
+        seeds = [b"weekly-entry", weekly_round.week_id.to_le_bytes().as_ref(), player.key().as_ref()],
+        bump = weekly_entry.bump
+    )]
+    pub weekly_entry: Account<'info, WeeklyEntry>,
+
+    #[account(mut, constraint = weekly_pot_vault.key() == global_state.weekly_pot_vault @ HailError::InvalidVault)]
+    pub weekly_pot_vault: Account<'info, TokenAccount>,
+
+    pub token_program: Program<'info, Token>,
+}
+
+#[account]
+pub struct GlobalState {
+    pub bump: u8,
+    pub hail_mint: Pubkey,
+    pub admin: Pubkey,
+    pub main_pot_vault: Pubkey,
+    pub weekly_pot_vault: Pubkey,
+    pub total_burned: u64,
+    pub buffer_bps: u16,
+    pub main_cap_bps: u16,
+    pub weekly_cap_bps: u16,
+    pub weekly_payout_bps: u16,
+    pub max_weekly_entries: u8,
+    pub weekly_winner_count: u8,
+    pub weekly_close_ts: i64,
+    pub current_week_id: u64,
+}
+
+impl GlobalState {
+    pub const MAX_SIZE: usize = 1 + 32 + 32 + 32 + 32 + 8 + 2 + 2 + 2 + 2 + 1 + 1 + 8 + 8;
+}
+
+#[account]
+pub struct InstantPlayRequest {
+    pub bump: u8,
+    pub request_id: u64,
+    pub player: Pubkey,
+    pub tier: Tier,
+    pub stake: u64,
+    pub created_ts: i64,
+    pub resolved: bool,
+    pub payout: u64,
+}
+
+impl InstantPlayRequest {
+    pub const MAX_SIZE: usize = 1 + 8 + 32 + 1 + 8 + 8 + 1 + 8;
+}
+
+#[account]
+pub struct WeeklyEntry {
+    pub bump: u8,
+    pub week_id: u64,
+    pub player: Pubkey,
+    pub total_stake: u64,
+    pub entries_count: u8,
+    pub claimable: u64,
+    pub claimed: bool,
+}
+
+impl WeeklyEntry {
+    pub const MAX_SIZE: usize = 1 + 8 + 32 + 8 + 1 + 8 + 1;
+}
+
+#[account]
+pub struct WeeklyRound {
+    pub bump: u8,
+    pub week_id: u64,
+    pub close_ts: i64,
+    pub resolved: bool,
+    pub random_seed: u64,
+    pub pot_snapshot: u64,
+    pub payout_pool: u64,
+    pub per_winner_amount: u64,
+    pub winners_remaining: u8,
+}
+
+impl WeeklyRound {
+    pub const MAX_SIZE: usize = 1 + 8 + 8 + 1 + 8 + 8 + 8 + 8 + 1;
+}
+
+#[event]
+pub struct Initialized {
+    pub hail_mint: Pubkey,
+    pub admin: Pubkey,
+    pub weekly_close_ts: i64,
+}
+
+#[event]
+pub struct InstantPlaySubmitted {
+    pub player: Pubkey,
+    pub tier: Tier,
+    pub stake: u64,
+    pub created_ts: i64,
+}
+
+#[event]
+pub struct InstantPlayResolved {
+    pub player: Pubkey,
+    pub tier: Tier,
+    pub stake: u64,
+    pub payout: u64,
+    pub outcome: InstantOutcome,
+    pub extra: u64,
+    pub capped: bool,
+}
+
+#[event]
+pub struct WeeklyEntryCreated {
+    pub week_id: u64,
+    pub player: Pubkey,
+    pub stake: u64,
+    pub burn_amount: u64,
+    pub net_to_pot: u64,
+    pub entries_count: u8,
+}
+
+#[event]
+pub struct WeeklyResolved {
+    pub week_id: u64,
+    pub payout_pool: u64,
+    pub per_winner: u64,
+    pub random_seed: u64,
+}
+
+#[event]
+pub struct WeeklyClaimed {
+    pub week_id: u64,
+    pub player: Pubkey,
+    pub amount: u64,
+}
+
+#[error_code]
+pub enum HailError {
+    #[msg("Invalid configuration values")]
+    InvalidConfig,
+    #[msg("Stake must be greater than zero")]
+    InvalidStake,
+    #[msg("Math overflow")]
+    MathOverflow,
+    #[msg("Already resolved")]
+    AlreadyResolved,
+    #[msg("Invalid vault")]
+    InvalidVault,
+    #[msg("Weekly draw is still open")]
+    WeeklyStillOpen,
+    #[msg("Weekly entry limit reached")]
+    WeeklyEntryLimitReached,
+    #[msg("Weekly round not resolved")]
+    NotResolved,
+    #[msg("Already claimed")]
+    AlreadyClaimed,
+    #[msg("No winners remaining")]
+    NoWinnersRemaining,
+    #[msg("Wrong week entry")]
+    WrongWeek,
+    #[msg("Not a winner for this round")]
+    NotWinner,
+}
