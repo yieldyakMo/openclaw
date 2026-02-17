@@ -11,6 +11,7 @@ const DEFAULT_WEEKLY_CAP_BPS: u16 = 500; // 5%
 const DEFAULT_MAX_WEEKLY_ENTRIES: u8 = 5;
 const DEFAULT_WEEKLY_WINNERS: u8 = 10;
 const DEFAULT_WEEKLY_PAYOUT_BPS: u16 = 6_000; // 60%
+const MAX_WEEKLY_WINNERS: usize = 10;
 const SECONDS_PER_WEEK: i64 = 7 * 24 * 60 * 60;
 
 
@@ -53,6 +54,7 @@ pub mod hail_last_play {
         require!(args.buffer_bps < BPS_DENOMINATOR as u16, HailError::InvalidConfig);
         require!(args.main_cap_bps < BPS_DENOMINATOR as u16, HailError::InvalidConfig);
         require!(args.weekly_cap_bps < BPS_DENOMINATOR as u16, HailError::InvalidConfig);
+        require!(args.weekly_winner_count as usize <= MAX_WEEKLY_WINNERS, HailError::InvalidConfig);
 
         let state = &mut ctx.accounts.global_state;
         state.bump = ctx.bumps.global_state;
@@ -105,7 +107,7 @@ pub mod hail_last_play {
             state.max_weekly_entries = v;
         }
         if let Some(v) = args.weekly_winner_count {
-            require!(v > 0, HailError::InvalidConfig);
+            require!(v > 0 && (v as usize) <= MAX_WEEKLY_WINNERS, HailError::InvalidConfig);
             state.weekly_winner_count = v;
         }
         if let Some(v) = args.weekly_close_ts {
@@ -346,7 +348,7 @@ pub mod hail_last_play {
         Ok(())
     }
 
-    pub fn resolve_weekly(ctx: Context<ResolveWeekly>, random_u64: u64) -> Result<()> {
+    pub fn resolve_weekly(ctx: Context<ResolveWeekly>, random_u64: u64, winners: [Pubkey; MAX_WEEKLY_WINNERS]) -> Result<()> {
         let state = &mut ctx.accounts.global_state;
         require_keys_eq!(ctx.accounts.vrf_callback_authority.key(), state.vrf_authority, HailError::UnauthorizedVrf);
         let round = &mut ctx.accounts.weekly_round;
@@ -362,6 +364,13 @@ pub mod hail_last_play {
             .checked_div(state.weekly_winner_count as u64)
             .ok_or(HailError::MathOverflow)?;
 
+        for i in 0..state.weekly_winner_count as usize {
+            require!(winners[i] != Pubkey::default(), HailError::InvalidWinnerSet);
+            for j in (i + 1)..state.weekly_winner_count as usize {
+                require!(winners[i] != winners[j], HailError::InvalidWinnerSet);
+            }
+        }
+
         round.bump = ctx.bumps.weekly_round;
         round.week_id = state.current_week_id;
         round.close_ts = state.weekly_close_ts;
@@ -371,6 +380,8 @@ pub mod hail_last_play {
         round.payout_pool = payout_pool;
         round.per_winner_amount = per_winner;
         round.winners_remaining = state.weekly_winner_count;
+        round.winners = winners;
+        round.claimed_bitmap = 0;
 
         state.current_week_id = state.current_week_id.checked_add(1).ok_or(HailError::MathOverflow)?;
         state.weekly_close_ts = state
@@ -388,7 +399,7 @@ pub mod hail_last_play {
         Ok(())
     }
 
-    pub fn claim_weekly_prize(ctx: Context<ClaimWeeklyPrize>) -> Result<()> {
+    pub fn claim_weekly_prize(ctx: Context<ClaimWeeklyPrize>, winner_index: u8) -> Result<()> {
         let state = &ctx.accounts.global_state;
         let round = &mut ctx.accounts.weekly_round;
         let entry = &mut ctx.accounts.weekly_entry;
@@ -398,12 +409,10 @@ pub mod hail_last_play {
         require!(round.winners_remaining > 0, HailError::NoWinnersRemaining);
         require!(entry.week_id == round.week_id, HailError::WrongWeek);
 
-        let mut score = round.random_seed ^ entry.week_id;
-        for b in entry.player.as_ref().iter() {
-            score = score.rotate_left(5) ^ (*b as u64);
-        }
-        let lucky = (score % 100) < 20;
-        require!(lucky, HailError::NotWinner);
+        require!((winner_index as usize) < state.weekly_winner_count as usize, HailError::InvalidWinnerIndex);
+        require!(round.winners[winner_index as usize] == entry.player, HailError::NotWinner);
+        let bit = 1u16.checked_shl(winner_index as u32).ok_or(HailError::MathOverflow)?;
+        require!(round.claimed_bitmap & bit == 0, HailError::AlreadyClaimed);
 
         let cap = round
             .payout_pool
@@ -433,6 +442,7 @@ pub mod hail_last_play {
         entry.claimed = true;
         entry.claimable = payout;
         round.winners_remaining = round.winners_remaining.saturating_sub(1);
+        round.claimed_bitmap |= bit;
 
         emit!(WeeklyClaimed {
             week_id: round.week_id,
@@ -773,10 +783,12 @@ pub struct WeeklyRound {
     pub payout_pool: u64,
     pub per_winner_amount: u64,
     pub winners_remaining: u8,
+    pub winners: [Pubkey; MAX_WEEKLY_WINNERS],
+    pub claimed_bitmap: u16,
 }
 
 impl WeeklyRound {
-    pub const MAX_SIZE: usize = 1 + 8 + 8 + 1 + 8 + 8 + 8 + 8 + 1;
+    pub const MAX_SIZE: usize = 1 + 8 + 8 + 1 + 8 + 8 + 8 + 8 + 1 + (32 * MAX_WEEKLY_WINNERS) + 2;
 }
 
 #[event]
@@ -863,6 +875,10 @@ pub enum HailError {
     InvalidTokenAccountOwner,
     #[msg("Invalid mint for token account")]
     InvalidMint,
+    #[msg("Invalid weekly winner set")]
+    InvalidWinnerSet,
+    #[msg("Invalid winner index")]
+    InvalidWinnerIndex,
 }
 
 

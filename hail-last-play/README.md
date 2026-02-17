@@ -27,7 +27,8 @@ Implemented instruction skeletons and core state/econ flow:
 
 ### Important notes
 - VRF callback signer gate is now enforced with `global_state.vrf_authority`.
-- Weekly winner selection is still MVP-simple and deterministic; this will be replaced with full exact-N winner selection tied to finalized weekly entry set + VRF callback output.
+- Weekly claim path is now fixed-index for **exact 10 winners** (`winners: [Pubkey;10]`) with duplicate/default-address rejection and claim bitmap protection.
+- Next hardening step: derive winner list directly from finalized on-chain entry registry + VRF seed inside a dedicated resolution pipeline.
 
 ## Build
 ```bash
