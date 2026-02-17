@@ -5,7 +5,6 @@ declare_id!("CZ4ZTHC1oLBHYqetb5RX2Lq6bPbpMVgTPoJ3nqzDy4S4");
 
 const BPS_DENOMINATOR: u64 = 10_000;
 const BURN_BPS: u64 = 3_300;
-const POT_BPS: u64 = 6_700;
 const DEFAULT_BUFFER_BPS: u16 = 2_000; // 20%
 const DEFAULT_MAIN_CAP_BPS: u16 = 400; // 4%
 const DEFAULT_WEEKLY_CAP_BPS: u16 = 500; // 5%
@@ -30,6 +29,7 @@ pub mod hail_last_play {
         state.bump = ctx.bumps.global_state;
         state.hail_mint = ctx.accounts.hail_mint.key();
         state.admin = ctx.accounts.admin.key();
+        state.vrf_authority = args.vrf_authority;
         state.main_pot_vault = ctx.accounts.main_pot_vault.key();
         state.weekly_pot_vault = ctx.accounts.weekly_pot_vault.key();
         state.total_burned = 0;
@@ -45,6 +45,7 @@ pub mod hail_last_play {
         emit!(Initialized {
             hail_mint: state.hail_mint,
             admin: state.admin,
+            vrf_authority: state.vrf_authority,
             weekly_close_ts: state.weekly_close_ts,
         });
 
@@ -80,6 +81,9 @@ pub mod hail_last_play {
         }
         if let Some(v) = args.weekly_close_ts {
             state.weekly_close_ts = v;
+        }
+        if let Some(v) = args.vrf_authority {
+            state.vrf_authority = v;
         }
 
         Ok(())
@@ -128,6 +132,7 @@ pub mod hail_last_play {
         require!(!play.resolved, HailError::AlreadyResolved);
 
         let state = &mut ctx.accounts.global_state;
+        require_keys_eq!(ctx.accounts.vrf_callback_authority.key(), state.vrf_authority, HailError::UnauthorizedVrf);
         let tier = play.tier;
         let roll = (random_u64 % 10_000) as u16;
 
@@ -325,6 +330,7 @@ pub mod hail_last_play {
 
     pub fn resolve_weekly(ctx: Context<ResolveWeekly>, random_u64: u64) -> Result<()> {
         let state = &mut ctx.accounts.global_state;
+        require_keys_eq!(ctx.accounts.vrf_callback_authority.key(), state.vrf_authority, HailError::UnauthorizedVrf);
         let round = &mut ctx.accounts.weekly_round;
 
         require!(!round.resolved, HailError::AlreadyResolved);
@@ -442,6 +448,7 @@ pub struct InitializeArgs {
     pub max_weekly_entries: u8,
     pub weekly_winner_count: u8,
     pub weekly_close_ts: i64,
+    pub vrf_authority: Pubkey,
 }
 
 impl Default for InitializeArgs {
@@ -454,6 +461,7 @@ impl Default for InitializeArgs {
             max_weekly_entries: DEFAULT_MAX_WEEKLY_ENTRIES,
             weekly_winner_count: DEFAULT_WEEKLY_WINNERS,
             weekly_close_ts: 0,
+            vrf_authority: Pubkey::default(),
         }
     }
 }
@@ -467,6 +475,7 @@ pub struct SetConfigArgs {
     pub max_weekly_entries: Option<u8>,
     pub weekly_winner_count: Option<u8>,
     pub weekly_close_ts: Option<i64>,
+    pub vrf_authority: Option<Pubkey>,
 }
 
 #[derive(Accounts)]
@@ -523,7 +532,11 @@ pub struct SetConfig<'info> {
 pub struct PlayInstant<'info> {
     #[account(mut)]
     pub player: Signer<'info>,
-    #[account(mut)]
+    #[account(
+        mut,
+        constraint = player_token.owner == player.key() @ HailError::InvalidTokenAccountOwner,
+        constraint = player_token.mint == hail_mint.key() @ HailError::InvalidMint
+    )]
     pub player_token: Account<'info, TokenAccount>,
 
     #[account(mut, has_one = hail_mint)]
@@ -564,7 +577,11 @@ pub struct ResolveInstant<'info> {
     #[account(mut, address = play_request.player)]
     pub player: SystemAccount<'info>,
 
-    #[account(mut)]
+    #[account(
+        mut,
+        constraint = player_token.owner == player.key() @ HailError::InvalidTokenAccountOwner,
+        constraint = player_token.mint == hail_mint.key() @ HailError::InvalidMint
+    )]
     pub player_token: Account<'info, TokenAccount>,
 
     #[account(
@@ -580,7 +597,11 @@ pub struct ResolveInstant<'info> {
 pub struct EnterWeekly<'info> {
     #[account(mut)]
     pub player: Signer<'info>,
-    #[account(mut)]
+    #[account(
+        mut,
+        constraint = player_token.owner == player.key() @ HailError::InvalidTokenAccountOwner,
+        constraint = player_token.mint == hail_mint.key() @ HailError::InvalidMint
+    )]
     pub player_token: Account<'info, TokenAccount>,
 
     #[account(mut, has_one = hail_mint)]
@@ -642,7 +663,11 @@ pub struct ResolveWeekly<'info> {
 pub struct ClaimWeeklyPrize<'info> {
     #[account(mut)]
     pub player: Signer<'info>,
-    #[account(mut)]
+    #[account(
+        mut,
+        constraint = player_token.owner == player.key() @ HailError::InvalidTokenAccountOwner,
+        constraint = player_token.mint == hail_mint.key() @ HailError::InvalidMint
+    )]
     pub player_token: Account<'info, TokenAccount>,
 
     #[account(has_one = hail_mint)]
@@ -670,6 +695,7 @@ pub struct GlobalState {
     pub bump: u8,
     pub hail_mint: Pubkey,
     pub admin: Pubkey,
+    pub vrf_authority: Pubkey,
     pub main_pot_vault: Pubkey,
     pub weekly_pot_vault: Pubkey,
     pub total_burned: u64,
@@ -684,7 +710,7 @@ pub struct GlobalState {
 }
 
 impl GlobalState {
-    pub const MAX_SIZE: usize = 1 + 32 + 32 + 32 + 32 + 8 + 2 + 2 + 2 + 2 + 1 + 1 + 8 + 8;
+    pub const MAX_SIZE: usize = 1 + 32 + 32 + 32 + 32 + 32 + 8 + 2 + 2 + 2 + 2 + 1 + 1 + 8 + 8;
 }
 
 #[account]
@@ -739,6 +765,7 @@ impl WeeklyRound {
 pub struct Initialized {
     pub hail_mint: Pubkey,
     pub admin: Pubkey,
+    pub vrf_authority: Pubkey,
     pub weekly_close_ts: i64,
 }
 
@@ -812,4 +839,10 @@ pub enum HailError {
     WrongWeek,
     #[msg("Not a winner for this round")]
     NotWinner,
+    #[msg("Unauthorized VRF callback authority")]
+    UnauthorizedVrf,
+    #[msg("Invalid token account owner")]
+    InvalidTokenAccountOwner,
+    #[msg("Invalid mint for token account")]
+    InvalidMint,
 }

@@ -1,0 +1,35 @@
+# HAIL — THE LAST PLAY (MVP Scaffold)
+
+Anchor program scaffold for:
+- **Instant mode**: `SHORT` and `DEEP`
+- **Weekly mode**: `HAIL MARY`
+
+## Current MVP assumptions (locked from chat)
+- Token: classic SPL (`Tokenkeg`)
+- Burn: `33%`
+- Pot funding: `67%`
+- Instant pot protections:
+  - Buffer lock: `20%`
+  - Extra payout cap: `4%` of MainPot
+- Weekly:
+  - Payout pool: `60%` of WeeklyPot
+  - Rollover: `40%`
+  - Winners: `10`
+  - Max entries per wallet/week: `5`
+  - Per-wallet payout cap: `5%` of payout pool
+  - Schedule target: Saturday 10:00 PM America/New_York (store/compare UTC on-chain)
+
+## Program status
+Implemented instruction skeletons and core state/econ flow:
+- `initialize`, `set_config`
+- `play_instant`, `resolve_instant`
+- `enter_weekly`, `trigger_weekly_resolve`, `resolve_weekly`, `claim_weekly_prize`
+
+### Important notes
+- VRF callback signer gate is now enforced with `global_state.vrf_authority`.
+- Weekly winner selection is still MVP-simple and deterministic; this will be replaced with full exact-N winner selection tied to finalized weekly entry set + VRF callback output.
+
+## Build
+```bash
+cargo check
+```
