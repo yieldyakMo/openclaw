@@ -13,6 +13,35 @@ const DEFAULT_WEEKLY_WINNERS: u8 = 10;
 const DEFAULT_WEEKLY_PAYOUT_BPS: u16 = 6_000; // 60%
 const SECONDS_PER_WEEK: i64 = 7 * 24 * 60 * 60;
 
+
+fn split_burn_and_pot(stake: u64) -> Result<(u64, u64)> {
+    let burn_amount = stake
+        .checked_mul(BURN_BPS)
+        .ok_or(HailError::MathOverflow)?
+        / BPS_DENOMINATOR;
+    let pot_amount = stake.checked_sub(burn_amount).ok_or(HailError::MathOverflow)?;
+    Ok((burn_amount, pot_amount))
+}
+
+fn calc_available_pot(pot: u64, buffer_bps: u16) -> Result<u64> {
+    let unlocked_bps = (BPS_DENOMINATOR as u64)
+        .checked_sub(buffer_bps as u64)
+        .ok_or(HailError::MathOverflow)?;
+    let v = pot
+        .checked_mul(unlocked_bps)
+        .ok_or(HailError::MathOverflow)?;
+    Ok(v / BPS_DENOMINATOR)
+}
+
+fn calc_main_win_extra(desired_extra: u64, pot: u64, buffer_bps: u16, main_cap_bps: u16) -> Result<u64> {
+    let available = calc_available_pot(pot, buffer_bps)?;
+    let cap = pot
+        .checked_mul(main_cap_bps as u64)
+        .ok_or(HailError::MathOverflow)?
+        / BPS_DENOMINATOR;
+    Ok(desired_extra.min(available).min(cap))
+}
+
 #[program]
 pub mod hail_last_play {
     use super::*;
@@ -169,24 +198,14 @@ pub mod hail_last_play {
                     / 10_000;
 
                 let pot = ctx.accounts.main_pot_vault.amount;
-                let available = pot
-                    .checked_mul((BPS_DENOMINATOR as u64).checked_sub(state.buffer_bps as u64).unwrap())
-                    .ok_or(HailError::MathOverflow)?
-                    / BPS_DENOMINATOR;
-                let cap = pot
-                    .checked_mul(state.main_cap_bps as u64)
-                    .ok_or(HailError::MathOverflow)?
-                    / BPS_DENOMINATOR;
-
-                extra = desired_extra.min(available).min(cap);
+                extra = calc_main_win_extra(desired_extra, pot, state.buffer_bps, state.main_cap_bps)?;
                 payout = stake.checked_add(extra).ok_or(HailError::MathOverflow)?;
             }
             InstantOutcome::Push => {
                 payout = stake;
             }
             InstantOutcome::Lose => {
-                let burn_amount = stake.checked_mul(BURN_BPS).ok_or(HailError::MathOverflow)? / BPS_DENOMINATOR;
-                let pot_amount = stake.checked_sub(burn_amount).ok_or(HailError::MathOverflow)?;
+                let (burn_amount, pot_amount) = split_burn_and_pot(stake)?;
 
                 let seeds: &[&[u8]] = &[
                     b"global-state",
@@ -272,8 +291,7 @@ pub mod hail_last_play {
             stake,
         )?;
 
-        let burn_amount = stake.checked_mul(BURN_BPS).ok_or(HailError::MathOverflow)? / BPS_DENOMINATOR;
-        let net_to_pot = stake.checked_sub(burn_amount).ok_or(HailError::MathOverflow)?;
+        let (burn_amount, net_to_pot) = split_burn_and_pot(stake)?;
 
         let seeds: &[&[u8]] = &[
             b"global-state",
@@ -845,4 +863,37 @@ pub enum HailError {
     InvalidTokenAccountOwner,
     #[msg("Invalid mint for token account")]
     InvalidMint,
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_is_exact_33_67_with_rounding_down() {
+        let (burn, pot) = split_burn_and_pot(100).unwrap();
+        assert_eq!(burn, 33);
+        assert_eq!(pot, 67);
+
+        let (burn2, pot2) = split_burn_and_pot(1_000_001).unwrap();
+        assert_eq!(burn2 + pot2, 1_000_001);
+    }
+
+    #[test]
+    fn extra_payout_is_buffer_and_cap_limited() {
+        let extra = calc_main_win_extra(1_000_000, 10_000_000, 2_000, 400).unwrap();
+        // available = 8_000_000, cap = 400_000 => cap wins
+        assert_eq!(extra, 400_000);
+
+        let extra2 = calc_main_win_extra(100_000, 10_000_000, 2_000, 400).unwrap();
+        assert_eq!(extra2, 100_000);
+    }
+
+    #[test]
+    fn weekly_payout_pool_is_60_percent_default() {
+        let pot = 5_000_000u64;
+        let payout_pool = pot * DEFAULT_WEEKLY_PAYOUT_BPS as u64 / BPS_DENOMINATOR;
+        assert_eq!(payout_pool, 3_000_000);
+    }
 }
