@@ -24,7 +24,12 @@ export function useGlobal(client: HailClient | null) {
       client.provider.connection.getTokenAccountBalance(mainPotVault),
       client.provider.connection.getTokenAccountBalance(weeklyPotVault),
     ]);
-    setState({ gs, mainBal: BigInt(mainBal.value.amount), weeklyBal: BigInt(weeklyBal.value.amount) });
+    const weekId = BigInt(gs.currentWeekId?.toString?.() || "0");
+    const [weeklyRoundPda] = client.weeklyRoundPda(weekId);
+    const [weeklyEntryPda] = client.weeklyEntryPda(weekId, client.provider.wallet.publicKey);
+    const weeklyRound = await (client.program.account as any).weeklyRound.fetchNullable(weeklyRoundPda).catch(() => null);
+    const weeklyEntry = await (client.program.account as any).weeklyEntry.fetchNullable(weeklyEntryPda).catch(() => null);
+    setState({ gs, mainBal: BigInt(mainBal.value.amount), weeklyBal: BigInt(weeklyBal.value.amount), weeklyRound, weeklyEntry });
   }, [client]);
 
   useEffect(() => {

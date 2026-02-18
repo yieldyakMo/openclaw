@@ -28,3 +28,18 @@ export NEXT_PUBLIC_SOLANA_RPC=https://api.mainnet-beta.solana.com
 ## Notes
 - This is a production-oriented scaffold, but you still need final IDL + event feed + final winner/round read wiring in page state.
 - If program instruction/account names differ in IDL casing, update `lib/hailClient.ts` and hooks accordingly.
+
+
+## Real IDL wiring status
+- UI now attempts live fetch of `weeklyRound` and `weeklyEntry` accounts.
+- Current `idl/hail_last_play.json` is a placeholder and must be replaced with real generated IDL.
+
+### Generate real IDL
+From project root:
+```bash
+# requires Solana SBF toolchain (cargo-build-sbf)
+anchor build
+cp target/idl/hail_last_play.json ui/idl/hail_last_play.json
+```
+
+If `anchor build` fails with `no such command: build-sbf`, install Solana CLI/SBF toolchain first, then re-run.

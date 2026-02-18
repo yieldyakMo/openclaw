@@ -41,7 +41,7 @@ export default function Page() {
         <HailMaryPanel
           weeklyPotRaw={state?.weeklyBal || 0n}
           weeklyCloseTs={weeklyCloseTs}
-          weeklyRound={null}
+          weeklyRound={state?.weeklyRound || null}
           walletPk={wallet.publicKey}
           onEnter={enterWeekly}
           onClaim={claimWeekly}
@@ -50,6 +50,8 @@ export default function Page() {
       </div>
 
       <div style={{ marginTop: 20 }}>
+        <div className="muted" style={{marginTop:8}}>Weekly entry count: {state?.weeklyEntry?.entriesCount?.toString?.() || "0"}</div>
+
         <StatsPanel
           totalBurnedRaw={BigInt(state?.gs?.totalBurned?.toString?.() || "0")}
           mainPotRaw={state?.mainBal || 0n}
