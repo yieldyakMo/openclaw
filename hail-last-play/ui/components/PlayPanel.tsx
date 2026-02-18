@@ -12,6 +12,14 @@ const CATCH_RATE: Record<PlayCall, number> = {
   hail: 0.2,
 };
 
+const QUARTER_SECONDS = 15 * 60;
+
+function formatClock(totalSeconds: number) {
+  const m = Math.floor(totalSeconds / 60);
+  const s = totalSeconds % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
 function PixelPlay({ outcome }: { outcome: Outcome }) {
   const ballLeft = useMemo(() => {
     if (outcome === "idle") return "28%";
@@ -20,6 +28,8 @@ function PixelPlay({ outcome }: { outcome: Outcome }) {
     if (outcome === "missed") return "90%";
     return "78%";
   }, [outcome]);
+
+  const showConfetti = outcome === "caught" || outcome === "hail";
 
   return (
     <div className={`pixel-scene ${outcome === "hail" ? "is-hail" : ""}`}>
@@ -31,6 +41,17 @@ function PixelPlay({ outcome }: { outcome: Outcome }) {
       <div className="pixel-player qb">QB</div>
       <div className="pixel-player wr">WR</div>
       <div className="pixel-ball" style={{ left: ballLeft }} />
+
+      {showConfetti && (
+        <>
+          <div className="confetti c1" />
+          <div className="confetti c2" />
+          <div className="confetti c3" />
+          <div className="confetti c4" />
+          <div className="confetti c5" />
+          <div className="confetti c6" />
+        </>
+      )}
 
       {outcome === "hail" && (
         <>
@@ -49,8 +70,29 @@ export default function PlayPanel({ mainPotRaw, onPlay, playState, disabled }: a
   const [outcome, setOutcome] = useState<Outcome>("idle");
   const [resultText, setResultText] = useState<string>("Pick a play and launch it.");
 
+  const [score, setScore] = useState(0);
+  const [streak, setStreak] = useState(0);
+  const [quarter, setQuarter] = useState(1);
+  const [clock, setClock] = useState(QUARTER_SECONDS);
+
   const parsed = parseUiAmount(stake);
   const canPlay = !disabled && !parsed.error && parsed.raw !== null && parsed.raw > 0n;
+
+  const advanceClock = () => {
+    const drain = 20 + Math.floor(Math.random() * 26); // 20-45 sec
+    const next = clock - drain;
+    if (next >= 0) {
+      setClock(next);
+      return;
+    }
+
+    if (quarter < 4) {
+      setQuarter((q) => q + 1);
+      setClock(QUARTER_SECONDS);
+    } else {
+      setClock(0);
+    }
+  };
 
   const runPlay = async () => {
     if (!canPlay) return;
@@ -63,17 +105,25 @@ export default function PlayPanel({ mainPotRaw, onPlay, playState, disabled }: a
 
     window.setTimeout(() => {
       const didCatch = Math.random() < CATCH_RATE[call];
+      advanceClock();
+
       if (call === "hail" && didCatch) {
         setOutcome("hail");
         setResultText("🌟 HAIL MARY COMPLETE! TOUCHDOWN! 🎆");
+        setScore((s) => s + 3);
+        setStreak((s) => s + 1);
         return;
       }
+
       if (didCatch) {
         setOutcome("caught");
         setResultText("✅ PASS CAUGHT");
+        setScore((s) => s + 1);
+        setStreak((s) => s + 1);
       } else {
         setOutcome("missed");
         setResultText("❌ PASS MISSED");
+        setStreak(0);
       }
     }, 900);
   };
@@ -82,6 +132,13 @@ export default function PlayPanel({ mainPotRaw, onPlay, playState, disabled }: a
     <section className="card">
       <h2>Play (Instant)</h2>
       <p className="muted">Main Pot: {fromRaw(mainPotRaw)} HAIL</p>
+
+      <div className="hud-grid" style={{ marginTop: 12 }}>
+        <div className="hud-item"><span className="muted">Score</span><strong>{score}</strong></div>
+        <div className="hud-item"><span className="muted">Streak</span><strong>{streak}</strong></div>
+        <div className="hud-item"><span className="muted">Quarter</span><strong>Q{quarter}</strong></div>
+        <div className="hud-item"><span className="muted">Clock</span><strong>{formatClock(clock)}</strong></div>
+      </div>
 
       <div className="row" style={{ marginTop: 12 }}>
         <button className={call === "short" ? "active-call" : ""} onClick={() => setCall("short")}>SHORT</button>
@@ -94,13 +151,14 @@ export default function PlayPanel({ mainPotRaw, onPlay, playState, disabled }: a
       </div>
 
       <div style={{ marginTop: 12 }}>
-        <button disabled={!canPlay} onClick={runPlay}>Run Play</button>
+        <button disabled={!canPlay || (quarter === 4 && clock === 0)} onClick={runPlay}>Run Play</button>
       </div>
 
       <div style={{ marginTop: 12 }}>
         <PixelPlay outcome={outcome} />
       </div>
       <p className="muted" style={{ marginTop: 8 }}>{resultText}</p>
+      {quarter === 4 && clock === 0 && <p className="muted">🏁 End of regulation. Reset coming in next build.</p>}
 
       {parsed.error && <p className="muted">{parsed.error}</p>}
       {playState?.status === "submitting" && <p className="muted">Submitting…</p>}
