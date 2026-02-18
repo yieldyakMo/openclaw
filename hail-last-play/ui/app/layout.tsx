@@ -1,4 +1,5 @@
 import "./globals.css";
+import "./server-shims";
 import Providers from "./providers";
 
 export const metadata = {

@@ -43,3 +43,9 @@ cp target/idl/hail_last_play.json ui/idl/hail_last_play.json
 ```
 
 If `anchor build` fails with `no such command: build-sbf`, install Solana CLI/SBF toolchain first, then re-run.
+
+## Build warnings status
+- Fixed `pino-pretty` missing module warning by adding `pino-pretty` to devDependencies and removing the broad `@solana/wallet-adapter-wallets` export in favor of `@solana/wallet-adapter-phantom`.
+- Fixed the Node `--localstorage-file` warning by installing a server-side localStorage shim for build-time rendering. Client behavior is unchanged.
+- Remaining: `bigint: Failed to load bindings, pure JS will be used` from `bigint-buffer` native bindings. This is a performance-only native optional and safely falls back to pure JS.
+- Optional mitigation for `bigint` warning: `npm rebuild bigint-buffer` (requires a working native build toolchain). If it still appears on your platform, it is safe to ignore.
