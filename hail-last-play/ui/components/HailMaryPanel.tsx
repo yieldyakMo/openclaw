@@ -1,11 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { countdownLabel, findMyWinnerIndex, fromRaw, toRaw } from "@/lib/utils";
+import { countdownLabel, findMyWinnerIndex, fromRaw, parseUiAmount } from "@/lib/utils";
 
-export default function HailMaryPanel({ weeklyPotRaw, weeklyCloseTs, weeklyRound, walletPk, onEnter, onClaim, weekId }: any) {
+export default function HailMaryPanel({ weeklyPotRaw, weeklyCloseTs, weeklyRound, walletPk, onEnter, onClaim, weekId, disabled }: any) {
   const [stake, setStake] = useState("1");
   const winnerIndex = useMemo(() => findMyWinnerIndex(weeklyRound, walletPk?.toBase58?.() || null), [weeklyRound, walletPk]);
+  const parsed = parseUiAmount(stake);
+  const canEnter = !disabled && !parsed.error && parsed.raw !== null && parsed.raw > 0n;
+  const canClaim = !disabled && winnerIndex !== null;
 
   return (
     <section className="card">
@@ -16,9 +19,10 @@ export default function HailMaryPanel({ weeklyPotRaw, weeklyCloseTs, weeklyRound
         <input value={stake} onChange={(e) => setStake(e.target.value)} placeholder="1.0" />
       </div>
       <div className="row" style={{ marginTop: 12 }}>
-        <button onClick={() => onEnter(weekId, toRaw(stake))}>Enter Weekly</button>
-        <button disabled={winnerIndex === null} onClick={() => onClaim(weekId, winnerIndex)}>Claim Prize</button>
+        <button disabled={!canEnter} onClick={() => onEnter(weekId, parsed.raw)}>Enter Weekly</button>
+        <button disabled={!canClaim} onClick={() => onClaim(weekId, winnerIndex)}>Claim Prize</button>
       </div>
+      {parsed.error && <p className="muted">{parsed.error}</p>}
       <p className="muted">Winner slot: {winnerIndex === null ? "none" : winnerIndex + 1}</p>
     </section>
   );

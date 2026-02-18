@@ -15,6 +15,10 @@ Open: http://localhost:3000
 ```bash
 export NEXT_PUBLIC_SOLANA_RPC=https://api.mainnet-beta.solana.com
 ```
+Optional network guard (blocks actions on mismatch):
+```bash
+export NEXT_PUBLIC_EXPECTED_CLUSTER=mainnet-beta
+```
 3. Use Phantom wallet in browser.
 
 ## Included

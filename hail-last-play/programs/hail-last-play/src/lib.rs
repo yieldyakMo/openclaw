@@ -121,6 +121,7 @@ pub mod hail_last_play {
         require!(args.main_cap_bps < BPS_DENOMINATOR as u16, HailError::InvalidConfig);
         require!(args.weekly_cap_bps < BPS_DENOMINATOR as u16, HailError::InvalidConfig);
         require!(args.weekly_winner_count as usize <= MAX_WEEKLY_WINNERS, HailError::InvalidConfig);
+        require!(args.weekly_close_ts >= 0, HailError::InvalidConfig);
 
         let state = &mut ctx.accounts.global_state;
         state.bump = ctx.bumps.global_state;
@@ -177,6 +178,7 @@ pub mod hail_last_play {
             state.weekly_winner_count = v;
         }
         if let Some(v) = args.weekly_close_ts {
+            require!(v >= 0, HailError::InvalidConfig);
             state.weekly_close_ts = v;
         }
         if let Some(v) = args.vrf_authority {
@@ -257,11 +259,15 @@ pub mod hail_last_play {
         let stake = play.stake;
         let mut payout = 0_u64;
         let mut extra = 0_u64;
+        let mut desired_extra = 0_u64;
 
         match outcome {
             InstantOutcome::Win => {
-                let desired_extra = (stake
-                    .checked_mul(multiplier_bps.checked_sub(10_000).unwrap())
+                let multiplier_minus = multiplier_bps
+                    .checked_sub(10_000)
+                    .ok_or(HailError::MathOverflow)?;
+                desired_extra = (stake
+                    .checked_mul(multiplier_minus)
                     .ok_or(HailError::MathOverflow)?)
                     / 10_000;
 
@@ -333,7 +339,7 @@ pub mod hail_last_play {
             payout,
             outcome,
             extra,
-            capped: matches!(outcome, InstantOutcome::Win) && extra < (stake * (multiplier_bps - 10_000) / 10_000),
+            capped: matches!(outcome, InstantOutcome::Win) && extra < desired_extra,
         });
 
         Ok(())
@@ -344,7 +350,11 @@ pub mod hail_last_play {
 
         let state = &mut ctx.accounts.global_state;
         let entry = &mut ctx.accounts.weekly_entry;
-        let participants = &mut ctx.accounts.weekly_participants;
+        let mut participants = if ctx.accounts.weekly_participants.load().is_ok() {
+            ctx.accounts.weekly_participants.load_mut()?
+        } else {
+            ctx.accounts.weekly_participants.load_init()?
+        };
 
         require!(entry.entries_count < state.max_weekly_entries, HailError::WeeklyEntryLimitReached);
 
@@ -354,7 +364,7 @@ pub mod hail_last_play {
             participants.count = 0;
             participants.initialized = 1;
             participants.locked = 0;
-            participants.participants = [Pubkey::default(); MAX_WEEKLY_CANDIDATES];
+            participants.participants.fill(Pubkey::default());
         }
         require!(participants.week_id == state.current_week_id, HailError::WrongWeek);
         require!(participants.locked == 0, HailError::ParticipantsLocked);
@@ -444,7 +454,7 @@ pub mod hail_last_play {
         let state = &mut ctx.accounts.global_state;
         require_keys_eq!(ctx.accounts.vrf_callback_authority.key(), state.vrf_authority, HailError::UnauthorizedVrf);
         let round = &mut ctx.accounts.weekly_round;
-        let participants = &mut ctx.accounts.weekly_participants;
+        let mut participants = ctx.accounts.weekly_participants.load_mut()?;
 
         require!(!round.resolved, HailError::AlreadyResolved);
         require!(participants.week_id == state.current_week_id, HailError::WrongWeek);
@@ -661,6 +671,7 @@ pub struct PlayInstant<'info> {
 
     #[account(mut, has_one = hail_mint)]
     pub global_state: Account<'info, GlobalState>,
+    #[account(mut)]
     pub hail_mint: Account<'info, Mint>,
 
     #[account(
@@ -689,9 +700,14 @@ pub struct ResolveInstant<'info> {
 
     #[account(mut, has_one = hail_mint)]
     pub global_state: Account<'info, GlobalState>,
+    #[account(mut)]
     pub hail_mint: Account<'info, Mint>,
 
-    #[account(mut)]
+    #[account(
+        mut,
+        seeds = [b"instant-play", play_request.player.as_ref(), &play_request.request_id.to_le_bytes()],
+        bump = play_request.bump
+    )]
     pub play_request: Account<'info, InstantPlayRequest>,
 
     #[account(mut, address = play_request.player)]
@@ -726,6 +742,7 @@ pub struct EnterWeekly<'info> {
 
     #[account(mut, has_one = hail_mint)]
     pub global_state: Account<'info, GlobalState>,
+    #[account(mut)]
     pub hail_mint: Account<'info, Mint>,
 
     #[account(
@@ -750,7 +767,7 @@ pub struct EnterWeekly<'info> {
         seeds = [b"weekly-participants", global_state.current_week_id.to_le_bytes().as_ref()],
         bump
     )]
-    pub weekly_participants: Account<'info, WeeklyParticipants>,
+    pub weekly_participants: AccountLoader<'info, WeeklyParticipants>,
 
     pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,
@@ -777,14 +794,14 @@ pub struct ResolveWeekly<'info> {
         seeds = [b"weekly-round", global_state.current_week_id.to_le_bytes().as_ref()],
         bump
     )]
-    pub weekly_round: Account<'info, WeeklyRound>,
+    pub weekly_round: Box<Account<'info, WeeklyRound>>,
 
     #[account(
         mut,
         seeds = [b"weekly-participants", global_state.current_week_id.to_le_bytes().as_ref()],
-        bump = weekly_participants.bump
+        bump
     )]
-    pub weekly_participants: Account<'info, WeeklyParticipants>,
+    pub weekly_participants: AccountLoader<'info, WeeklyParticipants>,
 
     #[account(mut, constraint = weekly_pot_vault.key() == global_state.weekly_pot_vault @ HailError::InvalidVault)]
     pub weekly_pot_vault: Account<'info, TokenAccount>,
@@ -810,8 +827,12 @@ pub struct ClaimWeeklyPrize<'info> {
     pub global_state: Account<'info, GlobalState>,
     pub hail_mint: Account<'info, Mint>,
 
-    #[account(mut)]
-    pub weekly_round: Account<'info, WeeklyRound>,
+    #[account(
+        mut,
+        seeds = [b"weekly-round", weekly_round.week_id.to_le_bytes().as_ref()],
+        bump = weekly_round.bump
+    )]
+    pub weekly_round: Box<Account<'info, WeeklyRound>>,
 
     #[account(
         mut,
@@ -881,7 +902,8 @@ impl WeeklyEntry {
 }
 
 
-#[account]
+#[account(zero_copy(unsafe))]
+#[repr(C)]
 pub struct WeeklyParticipants {
     pub bump: u8,
     pub week_id: u64,
@@ -892,7 +914,7 @@ pub struct WeeklyParticipants {
 }
 
 impl WeeklyParticipants {
-    pub const MAX_SIZE: usize = 1 + 8 + 1 + 1 + 1 + (32 * MAX_WEEKLY_CANDIDATES);
+    pub const MAX_SIZE: usize = std::mem::size_of::<WeeklyParticipants>();
 }
 
 #[account]
@@ -1072,5 +1094,41 @@ mod tests {
                 assert_ne!(w1[i], w1[j]);
             }
         }
+    }
+
+    #[test]
+    fn derive_winners_are_from_candidate_set() {
+        let mut cands = [Pubkey::default(); MAX_WEEKLY_CANDIDATES];
+        for i in 0..20 {
+            cands[i] = Pubkey::new_unique();
+        }
+        let winners = derive_winners_from_candidates(7, &cands, 20, 10).unwrap();
+        for i in 0..10 {
+            assert!(cands[..20].contains(&winners[i]));
+        }
+    }
+
+    #[test]
+    fn derive_winners_fails_with_insufficient_candidates() {
+        let mut cands = [Pubkey::default(); MAX_WEEKLY_CANDIDATES];
+        for i in 0..3 {
+            cands[i] = Pubkey::new_unique();
+        }
+        assert!(derive_winners_from_candidates(7, &cands, 3, 5).is_err());
+    }
+
+    #[test]
+    fn split_burn_and_pot_never_exceeds_stake() {
+        for stake in [1u64, 2, 3, 10, 999, 10_001, 1_000_000] {
+            let (burn, pot) = split_burn_and_pot(stake).unwrap();
+            assert_eq!(burn + pot, stake);
+        }
+    }
+
+    #[test]
+    fn main_win_extra_never_exceeds_available_or_cap() {
+        let extra = calc_main_win_extra(2_000_000, 5_000_000, 2_000, 400).unwrap();
+        // available = 4_000_000, cap = 200_000
+        assert_eq!(extra, 200_000);
     }
 }

@@ -1,6 +1,1525 @@
 {
   "address": "CZ4ZTHC1oLBHYqetb5RX2Lq6bPbpMVgTPoJ3nqzDy4S4",
-  "metadata": { "name": "hail_last_play", "version": "0.1.0" },
-  "instructions": [],
-  "accounts": []
+  "metadata": {
+    "name": "hail_last_play",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Created with Anchor"
+  },
+  "instructions": [
+    {
+      "name": "claim_weekly_prize",
+      "discriminator": [
+        173,
+        168,
+        255,
+        222,
+        108,
+        73,
+        189,
+        208
+      ],
+      "accounts": [
+        {
+          "name": "player",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "player_token",
+          "writable": true
+        },
+        {
+          "name": "global_state"
+        },
+        {
+          "name": "hail_mint",
+          "relations": [
+            "global_state"
+          ]
+        },
+        {
+          "name": "weekly_round",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  119,
+                  101,
+                  101,
+                  107,
+                  108,
+                  121,
+                  45,
+                  114,
+                  111,
+                  117,
+                  110,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "weekly_round.week_id",
+                "account": "WeeklyRound"
+              }
+            ]
+          }
+        },
+        {
+          "name": "weekly_entry",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  119,
+                  101,
+                  101,
+                  107,
+                  108,
+                  121,
+                  45,
+                  101,
+                  110,
+                  116,
+                  114,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "weekly_round.week_id",
+                "account": "WeeklyRound"
+              },
+              {
+                "kind": "account",
+                "path": "player"
+              }
+            ]
+          }
+        },
+        {
+          "name": "weekly_pot_vault",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "winner_index",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "enter_weekly",
+      "discriminator": [
+        122,
+        131,
+        7,
+        143,
+        71,
+        169,
+        235,
+        51
+      ],
+      "accounts": [
+        {
+          "name": "player",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "player_token",
+          "writable": true
+        },
+        {
+          "name": "global_state",
+          "writable": true
+        },
+        {
+          "name": "hail_mint",
+          "writable": true,
+          "relations": [
+            "global_state"
+          ]
+        },
+        {
+          "name": "weekly_pot_vault",
+          "writable": true
+        },
+        {
+          "name": "weekly_entry",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  119,
+                  101,
+                  101,
+                  107,
+                  108,
+                  121,
+                  45,
+                  101,
+                  110,
+                  116,
+                  114,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "global_state.current_week_id",
+                "account": "GlobalState"
+              },
+              {
+                "kind": "account",
+                "path": "player"
+              }
+            ]
+          }
+        },
+        {
+          "name": "weekly_participants",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  119,
+                  101,
+                  101,
+                  107,
+                  108,
+                  121,
+                  45,
+                  112,
+                  97,
+                  114,
+                  116,
+                  105,
+                  99,
+                  105,
+                  112,
+                  97,
+                  110,
+                  116,
+                  115
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "global_state.current_week_id",
+                "account": "GlobalState"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "stake",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "initialize",
+      "discriminator": [
+        175,
+        175,
+        109,
+        31,
+        13,
+        152,
+        155,
+        237
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "hail_mint"
+        },
+        {
+          "name": "global_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  108,
+                  111,
+                  98,
+                  97,
+                  108,
+                  45,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "hail_mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "main_pot_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  105,
+                  110,
+                  45,
+                  112,
+                  111,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "hail_mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "weekly_pot_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  119,
+                  101,
+                  101,
+                  107,
+                  108,
+                  121,
+                  45,
+                  112,
+                  111,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "hail_mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "rent",
+          "address": "SysvarRent111111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "args",
+          "type": {
+            "defined": {
+              "name": "InitializeArgs"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "play_instant",
+      "discriminator": [
+        211,
+        243,
+        184,
+        33,
+        196,
+        161,
+        211,
+        35
+      ],
+      "accounts": [
+        {
+          "name": "player",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "player_token",
+          "writable": true
+        },
+        {
+          "name": "global_state",
+          "writable": true
+        },
+        {
+          "name": "hail_mint",
+          "writable": true,
+          "relations": [
+            "global_state"
+          ]
+        },
+        {
+          "name": "main_pot_vault",
+          "writable": true
+        },
+        {
+          "name": "play_request",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  97,
+                  110,
+                  116,
+                  45,
+                  112,
+                  108,
+                  97,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "player"
+              },
+              {
+                "kind": "arg",
+                "path": "play_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "tier",
+          "type": {
+            "defined": {
+              "name": "Tier"
+            }
+          }
+        },
+        {
+          "name": "stake",
+          "type": "u64"
+        },
+        {
+          "name": "play_id",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "resolve_instant",
+      "discriminator": [
+        242,
+        31,
+        245,
+        18,
+        46,
+        198,
+        131,
+        202
+      ],
+      "accounts": [
+        {
+          "name": "vrf_callback_authority",
+          "signer": true
+        },
+        {
+          "name": "global_state",
+          "writable": true
+        },
+        {
+          "name": "hail_mint",
+          "writable": true,
+          "relations": [
+            "global_state"
+          ]
+        },
+        {
+          "name": "play_request",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  97,
+                  110,
+                  116,
+                  45,
+                  112,
+                  108,
+                  97,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "play_request.player",
+                "account": "InstantPlayRequest"
+              },
+              {
+                "kind": "account",
+                "path": "play_request.request_id",
+                "account": "InstantPlayRequest"
+              }
+            ]
+          }
+        },
+        {
+          "name": "player",
+          "writable": true
+        },
+        {
+          "name": "player_token",
+          "writable": true
+        },
+        {
+          "name": "main_pot_vault",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "random_u64",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "resolve_weekly",
+      "discriminator": [
+        20,
+        132,
+        97,
+        69,
+        28,
+        84,
+        241,
+        105
+      ],
+      "accounts": [
+        {
+          "name": "vrf_callback_authority",
+          "signer": true
+        },
+        {
+          "name": "global_state",
+          "writable": true
+        },
+        {
+          "name": "hail_mint",
+          "relations": [
+            "global_state"
+          ]
+        },
+        {
+          "name": "weekly_round",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  119,
+                  101,
+                  101,
+                  107,
+                  108,
+                  121,
+                  45,
+                  114,
+                  111,
+                  117,
+                  110,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "global_state.current_week_id",
+                "account": "GlobalState"
+              }
+            ]
+          }
+        },
+        {
+          "name": "weekly_participants",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  119,
+                  101,
+                  101,
+                  107,
+                  108,
+                  121,
+                  45,
+                  112,
+                  97,
+                  114,
+                  116,
+                  105,
+                  99,
+                  105,
+                  112,
+                  97,
+                  110,
+                  116,
+                  115
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "global_state.current_week_id",
+                "account": "GlobalState"
+              }
+            ]
+          }
+        },
+        {
+          "name": "weekly_pot_vault",
+          "writable": true
+        },
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "random_u64",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "set_config",
+      "discriminator": [
+        108,
+        158,
+        154,
+        175,
+        212,
+        98,
+        52,
+        66
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "global_state",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "args",
+          "type": {
+            "defined": {
+              "name": "SetConfigArgs"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "trigger_weekly_resolve",
+      "discriminator": [
+        26,
+        166,
+        117,
+        163,
+        32,
+        239,
+        30,
+        172
+      ],
+      "accounts": [
+        {
+          "name": "global_state"
+        }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "GlobalState",
+      "discriminator": [
+        163,
+        46,
+        74,
+        168,
+        216,
+        123,
+        133,
+        98
+      ]
+    },
+    {
+      "name": "InstantPlayRequest",
+      "discriminator": [
+        56,
+        103,
+        159,
+        209,
+        169,
+        239,
+        235,
+        117
+      ]
+    },
+    {
+      "name": "WeeklyEntry",
+      "discriminator": [
+        55,
+        37,
+        6,
+        11,
+        238,
+        69,
+        25,
+        92
+      ]
+    },
+    {
+      "name": "WeeklyParticipants",
+      "discriminator": [
+        57,
+        100,
+        192,
+        97,
+        207,
+        66,
+        143,
+        111
+      ]
+    },
+    {
+      "name": "WeeklyRound",
+      "discriminator": [
+        74,
+        140,
+        189,
+        255,
+        120,
+        233,
+        215,
+        114
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "Initialized",
+      "discriminator": [
+        208,
+        213,
+        115,
+        98,
+        115,
+        82,
+        201,
+        209
+      ]
+    },
+    {
+      "name": "InstantPlayResolved",
+      "discriminator": [
+        26,
+        254,
+        243,
+        52,
+        69,
+        150,
+        236,
+        121
+      ]
+    },
+    {
+      "name": "InstantPlaySubmitted",
+      "discriminator": [
+        144,
+        14,
+        214,
+        214,
+        209,
+        204,
+        239,
+        205
+      ]
+    },
+    {
+      "name": "WeeklyClaimed",
+      "discriminator": [
+        0,
+        12,
+        58,
+        125,
+        59,
+        90,
+        156,
+        112
+      ]
+    },
+    {
+      "name": "WeeklyEntryCreated",
+      "discriminator": [
+        33,
+        69,
+        180,
+        60,
+        218,
+        17,
+        234,
+        62
+      ]
+    },
+    {
+      "name": "WeeklyResolved",
+      "discriminator": [
+        52,
+        173,
+        174,
+        116,
+        235,
+        91,
+        134,
+        213
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "InvalidConfig",
+      "msg": "Invalid configuration values"
+    },
+    {
+      "code": 6001,
+      "name": "InvalidStake",
+      "msg": "Stake must be greater than zero"
+    },
+    {
+      "code": 6002,
+      "name": "MathOverflow",
+      "msg": "Math overflow"
+    },
+    {
+      "code": 6003,
+      "name": "AlreadyResolved",
+      "msg": "Already resolved"
+    },
+    {
+      "code": 6004,
+      "name": "InvalidVault",
+      "msg": "Invalid vault"
+    },
+    {
+      "code": 6005,
+      "name": "WeeklyStillOpen",
+      "msg": "Weekly draw is still open"
+    },
+    {
+      "code": 6006,
+      "name": "WeeklyEntryLimitReached",
+      "msg": "Weekly entry limit reached"
+    },
+    {
+      "code": 6007,
+      "name": "NotResolved",
+      "msg": "Weekly round not resolved"
+    },
+    {
+      "code": 6008,
+      "name": "AlreadyClaimed",
+      "msg": "Already claimed"
+    },
+    {
+      "code": 6009,
+      "name": "NoWinnersRemaining",
+      "msg": "No winners remaining"
+    },
+    {
+      "code": 6010,
+      "name": "WrongWeek",
+      "msg": "Wrong week entry"
+    },
+    {
+      "code": 6011,
+      "name": "NotWinner",
+      "msg": "Not a winner for this round"
+    },
+    {
+      "code": 6012,
+      "name": "UnauthorizedVrf",
+      "msg": "Unauthorized VRF callback authority"
+    },
+    {
+      "code": 6013,
+      "name": "InvalidTokenAccountOwner",
+      "msg": "Invalid token account owner"
+    },
+    {
+      "code": 6014,
+      "name": "InvalidMint",
+      "msg": "Invalid mint for token account"
+    },
+    {
+      "code": 6015,
+      "name": "InvalidWinnerSet",
+      "msg": "Invalid weekly winner set"
+    },
+    {
+      "code": 6016,
+      "name": "InvalidWinnerIndex",
+      "msg": "Invalid winner index"
+    },
+    {
+      "code": 6017,
+      "name": "InsufficientCandidates",
+      "msg": "Insufficient weekly candidates to derive winners"
+    },
+    {
+      "code": 6018,
+      "name": "TooManyParticipants",
+      "msg": "Too many weekly participants for configured bound"
+    },
+    {
+      "code": 6019,
+      "name": "ParticipantsLocked",
+      "msg": "Weekly participants are locked for this round"
+    }
+  ],
+  "types": [
+    {
+      "name": "GlobalState",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "hail_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "vrf_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "main_pot_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "weekly_pot_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "total_burned",
+            "type": "u64"
+          },
+          {
+            "name": "buffer_bps",
+            "type": "u16"
+          },
+          {
+            "name": "main_cap_bps",
+            "type": "u16"
+          },
+          {
+            "name": "weekly_cap_bps",
+            "type": "u16"
+          },
+          {
+            "name": "weekly_payout_bps",
+            "type": "u16"
+          },
+          {
+            "name": "max_weekly_entries",
+            "type": "u8"
+          },
+          {
+            "name": "weekly_winner_count",
+            "type": "u8"
+          },
+          {
+            "name": "weekly_close_ts",
+            "type": "i64"
+          },
+          {
+            "name": "current_week_id",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "InitializeArgs",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "buffer_bps",
+            "type": "u16"
+          },
+          {
+            "name": "main_cap_bps",
+            "type": "u16"
+          },
+          {
+            "name": "weekly_cap_bps",
+            "type": "u16"
+          },
+          {
+            "name": "weekly_payout_bps",
+            "type": "u16"
+          },
+          {
+            "name": "max_weekly_entries",
+            "type": "u8"
+          },
+          {
+            "name": "weekly_winner_count",
+            "type": "u8"
+          },
+          {
+            "name": "weekly_close_ts",
+            "type": "i64"
+          },
+          {
+            "name": "vrf_authority",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Initialized",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "hail_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "vrf_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "weekly_close_ts",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "InstantOutcome",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Win"
+          },
+          {
+            "name": "Push"
+          },
+          {
+            "name": "Lose"
+          }
+        ]
+      }
+    },
+    {
+      "name": "InstantPlayRequest",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "request_id",
+            "type": "u64"
+          },
+          {
+            "name": "player",
+            "type": "pubkey"
+          },
+          {
+            "name": "tier",
+            "type": {
+              "defined": {
+                "name": "Tier"
+              }
+            }
+          },
+          {
+            "name": "stake",
+            "type": "u64"
+          },
+          {
+            "name": "created_ts",
+            "type": "i64"
+          },
+          {
+            "name": "resolved",
+            "type": "bool"
+          },
+          {
+            "name": "payout",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "InstantPlayResolved",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "player",
+            "type": "pubkey"
+          },
+          {
+            "name": "tier",
+            "type": {
+              "defined": {
+                "name": "Tier"
+              }
+            }
+          },
+          {
+            "name": "stake",
+            "type": "u64"
+          },
+          {
+            "name": "payout",
+            "type": "u64"
+          },
+          {
+            "name": "outcome",
+            "type": {
+              "defined": {
+                "name": "InstantOutcome"
+              }
+            }
+          },
+          {
+            "name": "extra",
+            "type": "u64"
+          },
+          {
+            "name": "capped",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "InstantPlaySubmitted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "player",
+            "type": "pubkey"
+          },
+          {
+            "name": "tier",
+            "type": {
+              "defined": {
+                "name": "Tier"
+              }
+            }
+          },
+          {
+            "name": "stake",
+            "type": "u64"
+          },
+          {
+            "name": "created_ts",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SetConfigArgs",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "buffer_bps",
+            "type": {
+              "option": "u16"
+            }
+          },
+          {
+            "name": "main_cap_bps",
+            "type": {
+              "option": "u16"
+            }
+          },
+          {
+            "name": "weekly_cap_bps",
+            "type": {
+              "option": "u16"
+            }
+          },
+          {
+            "name": "weekly_payout_bps",
+            "type": {
+              "option": "u16"
+            }
+          },
+          {
+            "name": "max_weekly_entries",
+            "type": {
+              "option": "u8"
+            }
+          },
+          {
+            "name": "weekly_winner_count",
+            "type": {
+              "option": "u8"
+            }
+          },
+          {
+            "name": "weekly_close_ts",
+            "type": {
+              "option": "i64"
+            }
+          },
+          {
+            "name": "vrf_authority",
+            "type": {
+              "option": "pubkey"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Tier",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Short"
+          },
+          {
+            "name": "Deep"
+          }
+        ]
+      }
+    },
+    {
+      "name": "WeeklyClaimed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "week_id",
+            "type": "u64"
+          },
+          {
+            "name": "player",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "WeeklyEntry",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "week_id",
+            "type": "u64"
+          },
+          {
+            "name": "player",
+            "type": "pubkey"
+          },
+          {
+            "name": "total_stake",
+            "type": "u64"
+          },
+          {
+            "name": "entries_count",
+            "type": "u8"
+          },
+          {
+            "name": "claimable",
+            "type": "u64"
+          },
+          {
+            "name": "claimed",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "WeeklyEntryCreated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "week_id",
+            "type": "u64"
+          },
+          {
+            "name": "player",
+            "type": "pubkey"
+          },
+          {
+            "name": "stake",
+            "type": "u64"
+          },
+          {
+            "name": "burn_amount",
+            "type": "u64"
+          },
+          {
+            "name": "net_to_pot",
+            "type": "u64"
+          },
+          {
+            "name": "entries_count",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "WeeklyParticipants",
+      "serialization": "bytemuckunsafe",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "week_id",
+            "type": "u64"
+          },
+          {
+            "name": "count",
+            "type": "u8"
+          },
+          {
+            "name": "initialized",
+            "type": "u8"
+          },
+          {
+            "name": "locked",
+            "type": "u8"
+          },
+          {
+            "name": "participants",
+            "type": {
+              "array": [
+                "pubkey",
+                64
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "WeeklyResolved",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "week_id",
+            "type": "u64"
+          },
+          {
+            "name": "payout_pool",
+            "type": "u64"
+          },
+          {
+            "name": "per_winner",
+            "type": "u64"
+          },
+          {
+            "name": "random_seed",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "WeeklyRound",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "week_id",
+            "type": "u64"
+          },
+          {
+            "name": "close_ts",
+            "type": "i64"
+          },
+          {
+            "name": "resolved",
+            "type": "bool"
+          },
+          {
+            "name": "random_seed",
+            "type": "u64"
+          },
+          {
+            "name": "pot_snapshot",
+            "type": "u64"
+          },
+          {
+            "name": "payout_pool",
+            "type": "u64"
+          },
+          {
+            "name": "per_winner_amount",
+            "type": "u64"
+          },
+          {
+            "name": "winners_remaining",
+            "type": "u8"
+          },
+          {
+            "name": "winners",
+            "type": {
+              "array": [
+                "pubkey",
+                10
+              ]
+            }
+          },
+          {
+            "name": "claimed_bitmap",
+            "type": "u16"
+          }
+        ]
+      }
+    }
+  ]
 }

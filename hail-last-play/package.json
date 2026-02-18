@@ -2,7 +2,10 @@
   "license": "ISC",
   "scripts": {
     "lint:fix": "prettier */*.js \"*/**/*{.js,.ts}\" -w",
-    "lint": "prettier */*.js \"*/**/*{.js,.ts}\" --check"
+    "lint": "prettier */*.js \"*/**/*{.js,.ts}\" --check",
+    "check:program": "cargo test && anchor build && ANCHOR_LOG=true anchor idl build",
+    "check:ui": "cd ui && npm run build",
+    "check:all": "npm run check:program && npm run check:ui"
   },
   "dependencies": {
     "@coral-xyz/anchor": "^0.32.1"

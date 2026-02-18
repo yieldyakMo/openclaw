@@ -36,6 +36,13 @@ Implemented instruction skeletons and core state/econ flow:
 cargo check
 ```
 
+## One-command checks
+```bash
+npm run check:program
+npm run check:ui
+npm run check:all
+```
+
 
 ### Current trust model for weekly winner list
 - `resolve_weekly` currently accepts a winner list input but enforces:

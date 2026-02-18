@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  program-and-ui-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      # Add Solana/Anchor setup actions if you already use them in repo;
+      # otherwise keep Anchor checks on a self-hosted runner.
+      - name: Install UI deps
+        working-directory: ui
+        run: npm ci
+
+      - name: UI build
+        working-directory: ui
+        run: npm run build
+
+      - name: Program tests
+        run: cargo test
+
+      - name: Anchor build
+        run: anchor build
+
+      - name: Anchor IDL build
+        run: ANCHOR_LOG=true anchor idl build
