@@ -44,3 +44,10 @@ cargo check
   - no default pubkeys
   - fixed winner-index claim bitmap (double-claim resistant)
 - Next step for full trust minimization: add an on-chain committed participant root (or bounded participant registry) and deterministic winner derivation from VRF seed + committed participant set.
+
+
+## Weekly participant snapshot hardening
+- Added on-chain `WeeklyParticipants` PDA (seeded by `week_id`) storing up to 64 unique participants.
+- `enter_weekly` now appends participant addresses (unique) and respects lock state.
+- `resolve_weekly` now derives winners from the committed on-chain participant snapshot (not arbitrary input winner list).
+- Snapshot is locked at resolution to prevent post-close candidate tampering.

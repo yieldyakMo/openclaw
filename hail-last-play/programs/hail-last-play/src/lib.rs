@@ -76,6 +76,7 @@ fn score_candidate(seed: u64, candidate: &Pubkey) -> u64 {
 fn derive_winners_from_candidates(
     random_u64: u64,
     candidates: &[Pubkey; MAX_WEEKLY_CANDIDATES],
+    candidate_count: u8,
     winner_count: u8,
 ) -> Result<[Pubkey; MAX_WEEKLY_WINNERS]> {
     let n = winner_count as usize;
@@ -84,7 +85,8 @@ fn derive_winners_from_candidates(
     let mut seen: Vec<Pubkey> = Vec::with_capacity(MAX_WEEKLY_CANDIDATES);
     let mut scored: Vec<(u64, Pubkey)> = Vec::with_capacity(MAX_WEEKLY_CANDIDATES);
 
-    for pk in candidates.iter() {
+    for i in 0..(candidate_count as usize).min(MAX_WEEKLY_CANDIDATES) {
+        let pk = &candidates[i];
         if *pk == Pubkey::default() {
             continue;
         }
@@ -342,8 +344,20 @@ pub mod hail_last_play {
 
         let state = &mut ctx.accounts.global_state;
         let entry = &mut ctx.accounts.weekly_entry;
+        let participants = &mut ctx.accounts.weekly_participants;
 
         require!(entry.entries_count < state.max_weekly_entries, HailError::WeeklyEntryLimitReached);
+
+        if participants.initialized == 0 {
+            participants.bump = ctx.bumps.weekly_participants;
+            participants.week_id = state.current_week_id;
+            participants.count = 0;
+            participants.initialized = 1;
+            participants.locked = 0;
+            participants.participants = [Pubkey::default(); MAX_WEEKLY_CANDIDATES];
+        }
+        require!(participants.week_id == state.current_week_id, HailError::WrongWeek);
+        require!(participants.locked == 0, HailError::ParticipantsLocked);
 
         token::transfer(
             CpiContext::new(
@@ -394,6 +408,20 @@ pub mod hail_last_play {
         entry.entries_count = entry.entries_count.checked_add(1).ok_or(HailError::MathOverflow)?;
         entry.total_stake = entry.total_stake.checked_add(stake).ok_or(HailError::MathOverflow)?;
 
+        let mut exists = false;
+        for i in 0..participants.count as usize {
+            if participants.participants[i] == entry.player {
+                exists = true;
+                break;
+            }
+        }
+        if !exists {
+            require!((participants.count as usize) < MAX_WEEKLY_CANDIDATES, HailError::TooManyParticipants);
+            let idx = participants.count as usize;
+            participants.participants[idx] = entry.player;
+            participants.count = participants.count.checked_add(1).ok_or(HailError::MathOverflow)?;
+        }
+
         emit!(WeeklyEntryCreated {
             week_id: state.current_week_id,
             player: entry.player,
@@ -412,12 +440,15 @@ pub mod hail_last_play {
         Ok(())
     }
 
-    pub fn resolve_weekly(ctx: Context<ResolveWeekly>, random_u64: u64, candidates: [Pubkey; MAX_WEEKLY_CANDIDATES]) -> Result<()> {
+    pub fn resolve_weekly(ctx: Context<ResolveWeekly>, random_u64: u64) -> Result<()> {
         let state = &mut ctx.accounts.global_state;
         require_keys_eq!(ctx.accounts.vrf_callback_authority.key(), state.vrf_authority, HailError::UnauthorizedVrf);
         let round = &mut ctx.accounts.weekly_round;
+        let participants = &mut ctx.accounts.weekly_participants;
 
         require!(!round.resolved, HailError::AlreadyResolved);
+        require!(participants.week_id == state.current_week_id, HailError::WrongWeek);
+        require!(participants.count >= state.weekly_winner_count, HailError::InsufficientCandidates);
 
         let pot = ctx.accounts.weekly_pot_vault.amount;
         let payout_pool = pot
@@ -428,7 +459,7 @@ pub mod hail_last_play {
             .checked_div(state.weekly_winner_count as u64)
             .ok_or(HailError::MathOverflow)?;
 
-        let winners = derive_winners_from_candidates(random_u64, &candidates, state.weekly_winner_count)?;
+        let winners = derive_winners_from_candidates(random_u64, &participants.participants, participants.count, state.weekly_winner_count)?;
         validate_winner_set(&winners, state.weekly_winner_count)?;
 
         round.bump = ctx.bumps.weekly_round;
@@ -442,6 +473,7 @@ pub mod hail_last_play {
         round.winners_remaining = state.weekly_winner_count;
         round.winners = winners;
         round.claimed_bitmap = 0;
+        participants.locked = 1;
 
         state.current_week_id = state.current_week_id.checked_add(1).ok_or(HailError::MathOverflow)?;
         state.weekly_close_ts = state
@@ -711,6 +743,15 @@ pub struct EnterWeekly<'info> {
     )]
     pub weekly_entry: Account<'info, WeeklyEntry>,
 
+    #[account(
+        init_if_needed,
+        payer = player,
+        space = 8 + WeeklyParticipants::MAX_SIZE,
+        seeds = [b"weekly-participants", global_state.current_week_id.to_le_bytes().as_ref()],
+        bump
+    )]
+    pub weekly_participants: Account<'info, WeeklyParticipants>,
+
     pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,
 }
@@ -737,6 +778,13 @@ pub struct ResolveWeekly<'info> {
         bump
     )]
     pub weekly_round: Account<'info, WeeklyRound>,
+
+    #[account(
+        mut,
+        seeds = [b"weekly-participants", global_state.current_week_id.to_le_bytes().as_ref()],
+        bump = weekly_participants.bump
+    )]
+    pub weekly_participants: Account<'info, WeeklyParticipants>,
 
     #[account(mut, constraint = weekly_pot_vault.key() == global_state.weekly_pot_vault @ HailError::InvalidVault)]
     pub weekly_pot_vault: Account<'info, TokenAccount>,
@@ -830,6 +878,21 @@ pub struct WeeklyEntry {
 
 impl WeeklyEntry {
     pub const MAX_SIZE: usize = 1 + 8 + 32 + 8 + 1 + 8 + 1;
+}
+
+
+#[account]
+pub struct WeeklyParticipants {
+    pub bump: u8,
+    pub week_id: u64,
+    pub count: u8,
+    pub initialized: u8,
+    pub locked: u8,
+    pub participants: [Pubkey; MAX_WEEKLY_CANDIDATES],
+}
+
+impl WeeklyParticipants {
+    pub const MAX_SIZE: usize = 1 + 8 + 1 + 1 + 1 + (32 * MAX_WEEKLY_CANDIDATES);
 }
 
 #[account]
@@ -941,6 +1004,10 @@ pub enum HailError {
     InvalidWinnerIndex,
     #[msg("Insufficient weekly candidates to derive winners")]
     InsufficientCandidates,
+    #[msg("Too many weekly participants for configured bound")]
+    TooManyParticipants,
+    #[msg("Weekly participants are locked for this round")]
+    ParticipantsLocked,
 }
 
 
@@ -996,8 +1063,8 @@ mod tests {
         for i in 0..12 {
             cands[i] = Pubkey::new_unique();
         }
-        let w1 = derive_winners_from_candidates(42, &cands, 10).unwrap();
-        let w2 = derive_winners_from_candidates(42, &cands, 10).unwrap();
+        let w1 = derive_winners_from_candidates(42, &cands, 12, 10).unwrap();
+        let w2 = derive_winners_from_candidates(42, &cands, 12, 10).unwrap();
         assert_eq!(w1, w2);
         for i in 0..10 {
             assert_ne!(w1[i], Pubkey::default());
