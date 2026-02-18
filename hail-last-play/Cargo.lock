@@ -1894,6 +1894,7 @@ dependencies = [
  "bytemuck",
  "solana-program-test",
  "solana-sdk",
+ "solana-system-interface",
  "spl-token",
  "tokio",
 ]

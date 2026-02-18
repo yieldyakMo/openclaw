@@ -27,14 +27,57 @@ function clusterLabel(endpoint) {
   return "unknown";
 }
 
+function printUsage() {
+  console.log("Usage:");
+  console.log("  node scripts/monitor.js --rpc <RPC_URL> --program-id <PROGRAM_ID> --hail-mint <HAIL_MINT> [options]");
+  console.log("");
+  console.log("Options:");
+  console.log("  --rpc                  Solana RPC URL (or RPC_URL env)");
+  console.log("  --program-id           Program ID (or PROGRAM_ID env)");
+  console.log("  --hail-mint            HAIL mint address (or HAIL_MINT env)");
+  console.log("  --warn-min-main-pot    Warning threshold for main pot (or WARN_MIN_MAIN_POT env)");
+  console.log("  --warn-min-weekly-pot  Warning threshold for weekly pot (or WARN_MIN_WEEKLY_POT env)");
+  console.log("  --help                 Show this help");
+}
+
+function parseArgs(argv) {
+  const args = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--help") {
+      args.help = true;
+      continue;
+    }
+    if (!arg.startsWith("--")) continue;
+    const key = arg.slice(2);
+    const value = argv[i + 1];
+    if (!value || value.startsWith("--")) continue;
+    args[key] = value;
+    i += 1;
+  }
+  return args;
+}
+
 async function main() {
-  const rpcUrl = process.env.RPC_URL || "https://api.mainnet-beta.solana.com";
-  const programId = new anchor.web3.PublicKey(
-    process.env.PROGRAM_ID || "CZ4ZTHC1oLBHYqetb5RX2Lq6bPbpMVgTPoJ3nqzDy4S4"
-  );
-  const hailMint = new anchor.web3.PublicKey(
-    process.env.HAIL_MINT || "6xqzVsbU9s7yTdDz5xChyqGEiwYwL4SoEF9xiDZav9JY"
-  );
+  const args = parseArgs(process.argv.slice(2));
+  if (args.help) {
+    printUsage();
+    return;
+  }
+
+  const rpcUrl = args.rpc || process.env.RPC_URL;
+  const programIdStr = args["program-id"] || process.env.PROGRAM_ID;
+  const hailMintStr = args["hail-mint"] || process.env.HAIL_MINT;
+  const warnMain = args["warn-min-main-pot"] || process.env.WARN_MIN_MAIN_POT;
+  const warnWeekly = args["warn-min-weekly-pot"] || process.env.WARN_MIN_WEEKLY_POT;
+
+  if (!rpcUrl || !programIdStr || !hailMintStr) {
+    printUsage();
+    process.exit(1);
+  }
+
+  const programId = new anchor.web3.PublicKey(programIdStr);
+  const hailMint = new anchor.web3.PublicKey(hailMintStr);
 
   const idl = readIdl();
   const coder = new anchor.BorshAccountsCoder(idl);
@@ -79,8 +122,6 @@ async function main() {
   console.log(`weeklyCloseTs: ${weeklyCloseTs}`);
   console.log(`weeklyCloseIso: ${weeklyCloseIso}`);
 
-  const warnMain = process.env.WARN_MIN_MAIN_POT;
-  const warnWeekly = process.env.WARN_MIN_WEEKLY_POT;
   if (warnMain && mainPotRaw < BigInt(warnMain)) {
     console.warn(`WARN: mainPotRaw below threshold (${warnMain})`);
   }

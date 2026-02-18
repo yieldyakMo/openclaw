@@ -38,6 +38,13 @@ HAIL_MINT=6xqzVsbU9s7yTdDz5xChyqGEiwYwL4SoEF9xiDZav9JY \
 node scripts/monitor.js
 ```
 
+```bash
+node scripts/monitor.js \
+  --rpc https://api.mainnet-beta.solana.com \
+  --program-id CZ4ZTHC1oLBHYqetb5RX2Lq6bPbpMVgTPoJ3nqzDy4S4 \
+  --hail-mint 6xqzVsbU9s7yTdDz5xChyqGEiwYwL4SoEF9xiDZav9JY
+```
+
 Optional thresholds:
 ```bash
 WARN_MIN_MAIN_POT=1000000000 WARN_MIN_WEEKLY_POT=100000000 \

@@ -8,11 +8,11 @@ use solana_sdk::{
     program_pack::Pack,
     rent::Rent,
     signature::{Keypair, Signer},
-    system_instruction, system_program,
     sysvar,
     transaction::Transaction,
     transport::TransportError,
 };
+use solana_system_interface::{instruction as system_instruction, program as system_program};
 use spl_token::state::Mint;
 use std::path::PathBuf;
 use std::process::Command;
@@ -460,7 +460,7 @@ fn make_play_request_account(player: Pubkey, request_id: u64, bump: u8) -> Vec<u
 }
 
 fn make_weekly_participants_locked_account(week_id: u64, bump: u8) -> Vec<u8> {
-    let mut participants = [Pubkey::default(); MAX_WEEKLY_CANDIDATES];
+    let participants = [Pubkey::default(); MAX_WEEKLY_CANDIDATES];
     let acc = WeeklyParticipants {
         bump,
         week_id,
@@ -480,7 +480,7 @@ fn make_weekly_participants_locked_account(week_id: u64, bump: u8) -> Vec<u8> {
 
 #[tokio::test]
 async fn unauthorized_vrf_resolve_instant_fails() {
-    let mut program_test = program_test();
+    let program_test = program_test();
     let mut ctx = program_test.start_with_context().await;
 
     let mint = Keypair::new();
@@ -517,7 +517,7 @@ async fn unauthorized_vrf_resolve_instant_fails() {
 
 #[tokio::test]
 async fn unauthorized_vrf_resolve_weekly_fails() {
-    let mut program_test = program_test();
+    let program_test = program_test();
     let mut ctx = program_test.start_with_context().await;
 
     let mint = Keypair::new();
@@ -610,7 +610,7 @@ async fn weekly_claim_before_resolve_fails() {
 
 #[tokio::test]
 async fn claim_invalid_winner_index_fails() {
-    let mut program_test = program_test();
+    let program_test = program_test();
     let mut ctx = program_test.start_with_context().await;
 
     let mint = Keypair::new();
@@ -673,7 +673,7 @@ async fn claim_invalid_winner_index_fails() {
 
 #[tokio::test]
 async fn resolve_weekly_insufficient_participants_fails() {
-    let mut program_test = program_test();
+    let program_test = program_test();
     let mut ctx = program_test.start_with_context().await;
 
     let mint = Keypair::new();
@@ -879,7 +879,7 @@ async fn pda_spoof_weekly_round_is_rejected() {
 
 #[tokio::test]
 async fn weekly_resolve_and_claim_once_succeeds_then_fails() {
-    let mut program_test = program_test();
+    let program_test = program_test();
     let mut ctx = program_test.start_with_context().await;
 
     let mint = Keypair::new();
