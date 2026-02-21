@@ -1,0 +1,16 @@
+blocked_phrases:
+  - guaranteed returns
+  - 100x guaranteed
+  - insider alpha
+  - risk-free
+
+required_disclosures:
+  speculative: "Not financial advice. Do your own research."
+
+contract_rules:
+  official_contract: "CZV1Z24oDCDodMUA5saUfDy7T2kE7YxSid2JEbDopump"
+  reject_alt_contracts: true
+
+moderation:
+  ignore_obvious_bait: true
+  reply_to_scam_with_official_contract: true
