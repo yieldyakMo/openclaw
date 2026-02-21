@@ -33,6 +33,8 @@ python -m src.hail_agent.main
 
 ## Notes
 
-- This scaffold includes interfaces and a local simulation mode.
+- Supports dry-run and live mode.
+- Live mode requires X API keys + user id in `.env` and `DRY_RUN=false`.
+- If `OPENAI_API_KEY` is set, replies/posts are LLM-generated; otherwise template fallback is used.
 - No real trade execution is included.
 - Policy checks block risky wording and fake contract-address behavior.

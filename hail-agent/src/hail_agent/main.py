@@ -17,6 +17,7 @@ def run_loop():
         policy_path=str(root / "config/policy.yaml"),
     )
     x = XClient()
+    seen_mention_ids: set[str] = set()
 
     def autopost_job():
         text = engine.create_autopost()
@@ -24,14 +25,19 @@ def run_loop():
 
     def mentions_job():
         for m in x.fetch_mentions():
+            mid = str(m.get("id", ""))
+            if mid and mid in seen_mention_ids:
+                continue
             mention = Mention(user=m.get("user", "anon"), text=m.get("text", ""))
             decision = engine.decide_for_mention(mention)
             if decision.action == "reply" and decision.content:
                 ok, reason = engine.vet(decision.content)
                 if ok:
-                    x.reply(decision.content, mention.user)
+                    x.reply(decision.content, mention.user, m.get("id"))
                 else:
                     print(f"[SKIP] blocked reply: {reason}")
+            if mid:
+                seen_mention_ids.add(mid)
 
     # every 2 hours autopost cadence (requested)
     schedule.every(2).hours.do(autopost_job)
