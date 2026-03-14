@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { Transaction } from "@solana/web3.js";
@@ -42,8 +42,22 @@ export default function App() {
   const { publicKey, signTransaction } = useWallet();
   const { connection } = useConnection();
 
-  const [status, setStatus] = useState("Connect your wallet to pay Cortana (0.1 SOL).");
+  const [priceLabel, setPriceLabel] = useState("...");
+  const [status, setStatus] = useState("Loading price...");
   const [signature, setSignature] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch("/config");
+        const cfg = await parseApiResponse<{ priceLamports: number; priceSol: number; currency: string }>(res);
+        setPriceLabel(`${cfg.priceSol} ${cfg.currency}`);
+        setStatus(`Connect your wallet to pay Cortana (${cfg.priceSol} ${cfg.currency}).`);
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : "Failed to load config");
+      }
+    })();
+  }, []);
 
   const handlePay = async () => {
     try {
@@ -103,10 +117,10 @@ export default function App() {
   return (
     <main className="container">
       <h1>Cortana Agent Payments</h1>
-      <p>Price: <strong>0.1 SOL</strong></p>
+      <p>Price: <strong>{priceLabel}</strong></p>
       <WalletMultiButton />
       <button className="pay-btn" onClick={handlePay} disabled={!publicKey}>
-        Pay 0.1 SOL
+        Pay {priceLabel}
       </button>
       <p className="status">{status}</p>
       {signature && (

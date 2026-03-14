@@ -12,6 +12,14 @@ app.get("/health", (_req, res) => {
   res.json({ ok: true });
 });
 
+app.get("/config", (_req, res) => {
+  res.json({
+    priceLamports: env.PRICE_LAMPORTS,
+    priceSol: env.PRICE_LAMPORTS / 1_000_000_000,
+    currency: "SOL",
+  });
+});
+
 app.post("/invoice/create", async (req, res) => {
   try {
     const body = z
