@@ -13,6 +13,31 @@ type CreateInvoiceResponse = {
   };
 };
 
+async function parseApiResponse<T>(res: Response): Promise<T> {
+  const raw = await res.text();
+  if (!raw) throw new Error(`Empty response (HTTP ${res.status})`);
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(`Non-JSON response (HTTP ${res.status}): ${raw.slice(0, 200)}`);
+  }
+
+  if (!res.ok) {
+    const message =
+      typeof parsed === "object" &&
+      parsed !== null &&
+      "error" in parsed &&
+      typeof (parsed as { error: unknown }).error === "string"
+        ? (parsed as { error: string }).error
+        : `Request failed (HTTP ${res.status})`;
+    throw new Error(message);
+  }
+
+  return parsed as T;
+}
+
 export default function App() {
   const { publicKey, signTransaction } = useWallet();
   const { connection } = useConnection();
@@ -34,13 +59,8 @@ export default function App() {
         body: JSON.stringify({ userWallet: publicKey.toBase58() }),
       });
 
-      if (!createRes.ok) {
-        const err = await createRes.json();
-        throw new Error(err.error ?? "Failed to create invoice");
-      }
-
       const { transaction, invoice } =
-        (await createRes.json()) as CreateInvoiceResponse;
+        await parseApiResponse<CreateInvoiceResponse>(createRes);
 
       setStatus("Please approve transaction in your wallet...");
       const txBytes = Uint8Array.from(atob(transaction), (c) => c.charCodeAt(0));
@@ -68,12 +88,7 @@ export default function App() {
         }),
       });
 
-      if (!verifyRes.ok) {
-        const err = await verifyRes.json();
-        throw new Error(err.error ?? "Verification failed");
-      }
-
-      const verifyJson = (await verifyRes.json()) as { paid: boolean };
+      const verifyJson = await parseApiResponse<{ paid: boolean }>(verifyRes);
       if (!verifyJson.paid) {
         throw new Error("Payment not found yet. Please retry verify in a few seconds.");
       }
