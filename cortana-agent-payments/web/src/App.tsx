@@ -1,0 +1,104 @@
+import { useState } from "react";
+import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
+import { Transaction } from "@solana/web3.js";
+
+type CreateInvoiceResponse = {
+  transaction: string;
+  invoice: {
+    amount: string;
+    memo: string;
+    startTime: string;
+    endTime: string;
+  };
+};
+
+export default function App() {
+  const { publicKey, signTransaction } = useWallet();
+  const { connection } = useConnection();
+
+  const [status, setStatus] = useState("Connect your wallet to pay Cortana (0.1 SOL).");
+  const [signature, setSignature] = useState<string | null>(null);
+
+  const handlePay = async () => {
+    try {
+      if (!publicKey) throw new Error("Connect wallet first");
+      if (!signTransaction) throw new Error("Wallet does not support signing");
+
+      setStatus("Creating invoice...");
+      setSignature(null);
+
+      const createRes = await fetch("/invoice/create", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ userWallet: publicKey.toBase58() }),
+      });
+
+      if (!createRes.ok) {
+        const err = await createRes.json();
+        throw new Error(err.error ?? "Failed to create invoice");
+      }
+
+      const { transaction, invoice } =
+        (await createRes.json()) as CreateInvoiceResponse;
+
+      setStatus("Please approve transaction in your wallet...");
+      const txBytes = Uint8Array.from(atob(transaction), (c) => c.charCodeAt(0));
+      const tx = Transaction.from(txBytes);
+      const signedTx = await signTransaction(tx);
+
+      const txSig = await connection.sendRawTransaction(signedTx.serialize(), {
+        skipPreflight: false,
+        preflightCommitment: "confirmed",
+      });
+
+      const latestBlockhash = await connection.getLatestBlockhash("confirmed");
+      await connection.confirmTransaction({ signature: txSig, ...latestBlockhash }, "confirmed");
+
+      setStatus("Verifying payment on server...");
+      const verifyRes = await fetch("/invoice/verify", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          userWallet: publicKey.toBase58(),
+          amount: Number(invoice.amount),
+          memo: Number(invoice.memo),
+          startTime: Number(invoice.startTime),
+          endTime: Number(invoice.endTime),
+        }),
+      });
+
+      if (!verifyRes.ok) {
+        const err = await verifyRes.json();
+        throw new Error(err.error ?? "Verification failed");
+      }
+
+      const verifyJson = (await verifyRes.json()) as { paid: boolean };
+      if (!verifyJson.paid) {
+        throw new Error("Payment not found yet. Please retry verify in a few seconds.");
+      }
+
+      setSignature(txSig);
+      setStatus("Payment confirmed. Cortana service can now be delivered.");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Payment failed");
+    }
+  };
+
+  return (
+    <main className="container">
+      <h1>Cortana Agent Payments</h1>
+      <p>Price: <strong>0.1 SOL</strong></p>
+      <WalletMultiButton />
+      <button className="pay-btn" onClick={handlePay} disabled={!publicKey}>
+        Pay 0.1 SOL
+      </button>
+      <p className="status">{status}</p>
+      {signature && (
+        <p>
+          Tx: <a href={`https://solscan.io/tx/${signature}`} target="_blank" rel="noreferrer">{signature}</a>
+        </p>
+      )}
+    </main>
+  );
+}

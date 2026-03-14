@@ -59,12 +59,22 @@ curl -X POST http://localhost:8787/invoice/verify \
 
 Returns `{ "paid": true|false }`.
 
-## Next step
+## Frontend (wallet adapter)
 
-Integrate a frontend wallet flow (wallet adapter):
+A minimal React + Vite wallet frontend is included in `web/`.
 
-1. Call `/invoice/create`
-2. Deserialize and sign tx in wallet
-3. Send tx with `sendRawTransaction`
+```bash
+cd web
+npm install
+npm run dev
+```
+
+This runs at `http://localhost:5173` and proxies API calls to `http://localhost:8787`.
+
+Frontend flow implemented:
+
+1. Connect wallet (Phantom/Solflare)
+2. Call `/invoice/create`
+3. Sign + send transaction
 4. Call `/invoice/verify`
-5. Only then deliver Cortana service
+5. Show success only when server confirms payment
