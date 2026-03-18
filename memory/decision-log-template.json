@@ -1,0 +1,18 @@
+{
+  "ts": "2026-03-17T16:42:00Z",
+  "context": "What was happening when the decision was made",
+  "decision": "What action was chosen",
+  "rationale": "Why this was chosen",
+  "expected_outcome": "What success looked like",
+  "confidence": 0.75,
+  "review_due": "2026-03-18T16:42:00Z",
+  "outcome": null,
+  "lesson": null,
+  "tags": ["ops", "memory"],
+  "source": "manual",
+  "intent_snapshot": {
+    "boundary_type": "internal|external|value-transfer",
+    "reversibility_assumption": "what can be undone",
+    "witness_requirement": "how rollback is proven"
+  }
+}

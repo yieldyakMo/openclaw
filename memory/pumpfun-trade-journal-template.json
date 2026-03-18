@@ -1,0 +1,26 @@
+{
+  "ts": "2026-03-17T19:40:00Z",
+  "token": "SkKfrcUFCr2jfugRJAYLyFBBQQftSTPUK8BX3qspump",
+  "context": "market/context snapshot",
+  "action": "plan|enter|add|reduce|exit|hold",
+  "rationale": "why this action",
+  "risk_level": "low|medium|high",
+  "position_size_pct": 0.0,
+  "entry_signal": ["narrative", "volume", "holder_structure"],
+  "invalidation": "what breaks thesis",
+  "expected_outcome": "what success looks like",
+  "review_due": "2026-03-18T19:40:00Z",
+  "outcome": null,
+  "lesson": null,
+  "gate_0_capability_valid": true,
+  "gate_0_notes": "permissions/state freshness check",
+  "gate_1b_exit_slippage_pct": 0.0,
+  "gate_1b_edge_budget_pct": 0.0,
+  "intent_snapshot": {
+    "boundary_type": "internal|external|value-transfer",
+    "expected_side_effects": [],
+    "reversibility_assumption": "what can/cannot be rolled back",
+    "dependency_map": [],
+    "witness_requirement": "what proof is needed for rollback claim"
+  }
+}

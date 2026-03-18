@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "skills": {
+    "social-media-scheduler": {
+      "version": "1.0.0",
+      "installedAt": 1773765496307
+    },
+    "trading-research": {
+      "version": "1.0.0",
+      "installedAt": 1773765499104
+    },
+    "community-manager": {
+      "version": "1.0.0",
+      "installedAt": 1773775401024
+    },
+    "social-media-agent": {
+      "version": "1.0.0",
+      "installedAt": 1773775412972
+    },
+    "proactivity": {
+      "version": "1.0.1",
+      "installedAt": 1773790165779
+    }
+  }
+}
